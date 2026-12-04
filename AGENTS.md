@@ -15,9 +15,8 @@ separate `bigscreen-bridge` repository
    repository.
 3. If the bridge protocol changes, update `docs/protocol.md` in the bridge
    repository and keep the integration working against bridges without the change.
-4. Bump `version` in `manifest.json`, commit, tag `v<version>`, push, and publish a
-   GitHub release for the tag. HACS offers releases to users; without one it
-   installs the default branch.
+4. Do not bump `version` in `manifest.json` (it stays `0.0.0`) and do not tag: every
+   push to `main` that passes CI is released, with the version stamped into the zip.
 
 ## Rules for this repository
 
@@ -38,5 +37,18 @@ separate `bigscreen-bridge` repository
 
 ## Checks
 
-The `Validate` workflow runs hassfest and the HACS action on every push. Both must
-pass before a release.
+CI comes from https://github.com/shreyasajj/ci (`.github/workflows/ci.yml`): ruff,
+hassfest, HACS validation, and the integration's tests from the bridge repository
+(a same-named bridge branch when there is one, else `main`). The required check is
+`report / CI passed`.
+
+## Shared CI rules
+
+- Use conventional commit messages (`feat:`, `fix:`, `docs:` ...); they drive releases.
+- Never mention Claude, Claude Code or Anthropic in commits, pull requests, code or docs. Do not add
+  `Co-Authored-By` lines or "Generated with" lines.
+- Third-party actions are pinned to a full commit SHA and run on node24.
+- Every dependency CI installs is pinned, indirect ones included: lock files (`package-lock.json`,
+  pip-compile output with hashes, Gradle versions), never a bare `pip install <name>` or a `>=`
+  range at install time. New releases arrive only through Dependabot, after its 7-day cooldown.
+- Reporting stays read-only: report jobs read and comment, they never change the repository.
