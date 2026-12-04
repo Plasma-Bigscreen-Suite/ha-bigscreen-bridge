@@ -10,7 +10,7 @@
   "iot_class": "local_push",
   "issue_tracker": "https://github.com/shreyasajj/ha-bigscreen-bridge/issues",
   "requirements": [],
-  "version": "0.5.0",
+  "version": "0.0.0",
   "zeroconf": [
     "_bigscreen-bridge._tcp.local."
   ]
