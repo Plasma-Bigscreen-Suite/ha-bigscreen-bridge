@@ -19,6 +19,7 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN
+from .entity import APP_NAMES
 
 _BROWSE_ID = re.compile(r"(couchside|stremio|flimmer)(?:/([a-z_]{1,32}))?(?::([0-9]{1,7}))?")
 _MEDIA_CLASSES = {
@@ -96,8 +97,19 @@ class BigscreenPlayer(CoordinatorEntity, MediaPlayerEntity):
         )
 
     @property
+    def _now_playing(self):
+        """What the bridge says is playing on the TV; {} from older bridges or when nothing plays."""
+        return self.coordinator.data.get("now_playing") or {}
+
+    @property
     def _target(self):
-        return self._app_id or self.coordinator.data.get("active_app")
+        """An app player's own app; for the main player, the app playing, else the focused one."""
+        if self._app_id:
+            return self._app_id
+        playing = self._now_playing.get("app")
+        if playing in APP_NAMES:
+            return playing
+        return self.coordinator.data.get("active_app")
 
     @property
     def _application(self):
@@ -105,16 +117,22 @@ class BigscreenPlayer(CoordinatorEntity, MediaPlayerEntity):
 
     @property
     def _media(self):
-        return (
-            self._application.get("media", {}) if self._target in ("stremio", "flimmer", "vacuumtube") else {}
-        )
+        if self._target in ("stremio", "flimmer", "vacuumtube"):
+            return self._application.get("media", {})
+        # Couchside's music, as Sendspin reports it, when Music Assistant has no player for it here.
+        if not self._app_id and self._target == "couchside" and self._now_playing.get("app") == "couchside":
+            return self._now_playing
+        return {}
 
     def _couchside_music(self):
         """The Music Assistant player that owns Couchside's playback, if Home Assistant has a working one."""
         if self._app_id or self.hass is None:
             return None
         couchside = next((a for a in self.coordinator.data["apps"] if a["id"] == "couchside"), {})
-        player_id = couchside.get("ma_player_id")
+        # Couchside's UI knows it while it runs; Sendspin's log gives it with the UI closed.
+        player_id = couchside.get("ma_player_id") or (self.coordinator.data.get("sendspin") or {}).get(
+            "player_id"
+        )
         entity_id = player_id and music_assistant_entity_id(self.hass, player_id)
         state = entity_id and self.hass.states.get(entity_id)
         if not state or state.state in (STATE_UNAVAILABLE, STATE_UNKNOWN):
@@ -229,11 +247,21 @@ class BigscreenPlayer(CoordinatorEntity, MediaPlayerEntity):
 
     @property
     def media_artist(self):
-        return music.attributes.get("media_artist") if (music := self._music) else None
+        if music := self._music:
+            return music.attributes.get("media_artist")
+        return self._media.get("artist")
 
     @property
     def media_album_name(self):
-        return music.attributes.get("media_album_name") if (music := self._music) else None
+        if music := self._music:
+            return music.attributes.get("media_album_name")
+        return self._media.get("album")
+
+    @property
+    def media_album_artist(self):
+        if music := self._music:
+            return music.attributes.get("media_album_artist")
+        return self._media.get("album_artist")
 
     @property
     def entity_picture(self):
@@ -248,7 +276,7 @@ class BigscreenPlayer(CoordinatorEntity, MediaPlayerEntity):
 
     @property
     def media_image_url(self):
-        return self._media.get("poster") or None
+        return self._media.get("poster") or self._media.get("image_url") or None
 
     @property
     def volume_level(self):
@@ -285,7 +313,7 @@ class BigscreenPlayer(CoordinatorEntity, MediaPlayerEntity):
 
     @property
     def media_content_type(self):
-        if self._music:
+        if self._music or (self._target == "couchside" and self._media):
             return MediaType.MUSIC
         if self._target == "flimmer" and self.media_content_id:
             return "channel"
@@ -394,6 +422,8 @@ class BigscreenPlayer(CoordinatorEntity, MediaPlayerEntity):
             "music_assistant_player_id": music.get("ma_player_id"),
             "music_assistant_entity_id": (state := self._couchside_music()) and state.entity_id,
             "couchside_playback_owner": music.get("playback_owner"),
+            "playing_app": self._now_playing.get("app") if not self._app_id else None,
+            "media_genre": self._media.get("genre"),
         }
 
     async def async_select_source(self, source):

@@ -1,4 +1,4 @@
-"""Bridge health, the display, and whether LedFx and HyperHDR run."""
+"""Bridge health, the display, Sendspin, and whether LedFx and HyperHDR run."""
 
 from homeassistant.components.binary_sensor import BinarySensorDeviceClass, BinarySensorEntity
 from homeassistant.const import EntityCategory
@@ -39,6 +39,23 @@ def entities(coordinator):
         StatusBinary(coordinator, "health", "Bridge health", _health, BinarySensorDeviceClass.PROBLEM),
         StatusBinary(coordinator, "display", "Display", _display, BinarySensorDeviceClass.POWER),
     ]
+    if "sendspin" in coordinator.data:
+        found += [
+            StatusBinary(
+                coordinator,
+                "sendspin_connection",
+                "Sendspin Music Assistant connection",
+                lambda e: (e.coordinator.data.get("sendspin") or {}).get("music_assistant_connected"),
+                BinarySensorDeviceClass.CONNECTIVITY,
+            ),
+            StatusBinary(
+                coordinator,
+                "sendspin_stream",
+                "Sendspin audio stream",
+                lambda e: (e.coordinator.data.get("sendspin") or {}).get("stream_active"),
+                BinarySensorDeviceClass.RUNNING,
+            ),
+        ]
     sections = light_sections(coordinator)
     for section, label in (("ledfx", "LedFx"), ("hyperhdr", "HyperHDR")):
         if section in sections:
