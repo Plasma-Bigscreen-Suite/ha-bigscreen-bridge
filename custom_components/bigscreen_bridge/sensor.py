@@ -1,4 +1,4 @@
-"""Bridge status and LED-light sensors on the TV device."""
+"""Bridge status, what is playing, Sendspin and LED-light sensors on the TV device."""
 
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, SensorStateClass
 from homeassistant.const import PERCENTAGE, EntityCategory
@@ -84,6 +84,69 @@ def _latest_warning(entity):
     return {"latest": rows[-1].get("message"), "latest_at": rows[-1].get("at")} if rows else {"latest": None}
 
 
+SENDSPIN_STATUSES = ["not_running", "waiting_for_server", "connected", "pairing_required", "pairing_failed"]
+NOW_PLAYING_FIELDS = (
+    "state",
+    "artist",
+    "album",
+    "album_artist",
+    "genre",
+    "image_url",
+    "position",
+    "duration",
+)
+
+
+def _playing_app(entity):
+    data = entity.coordinator.data
+    if "now_playing" not in data:
+        return None  # an older bridge does not say
+    now = data["now_playing"]
+    if not now:
+        return "Nothing playing"
+    return APP_NAMES.get(now.get("app"), "Other player")
+
+
+def _now_playing_title(entity):
+    title = (entity.coordinator.data.get("now_playing") or {}).get("title")
+    return title[:255] if isinstance(title, str) and title else None
+
+
+def _now_playing_attributes(entity):
+    now = entity.coordinator.data.get("now_playing") or {}
+    return {"app": APP_NAMES.get(now.get("app"), now.get("app"))} | {
+        key: now.get(key) for key in NOW_PLAYING_FIELDS
+    }
+
+
+def sendspin(entity):
+    """`snapshot.sendspin`, or {} when this bridge does not report it."""
+    return entity.coordinator.data.get("sendspin") or {}
+
+
+def _sendspin_status(entity):
+    status = sendspin(entity).get("status")
+    return status if status in SENDSPIN_STATUSES else None
+
+
+def _sendspin_attributes(entity):
+    state = sendspin(entity)
+    keys = (
+        "port",
+        "listening",
+        "server_address",
+        "server_name",
+        "player_id",
+        "pairing_code",
+        "pairing_error",
+    )
+    return {key: state.get(key) for key in keys} | {
+        "supervisor": (state.get("supervisor") or {}).get("state"),
+        "exit_code": (state.get("supervisor") or {}).get("exit_code"),
+        "last_log": state.get("last_log"),
+    }
+
+
 def entities(coordinator):
     found = [
         StatusSensor(
@@ -156,6 +219,38 @@ def entities(coordinator):
             state_class=SensorStateClass.MEASUREMENT,
         ),
     ]
+    found += [
+        StatusSensor(
+            coordinator,
+            "playing_app",
+            "Playing app",
+            _playing_app,
+            icon="mdi:play-box-outline",
+            entity_category=None,
+        ),
+        StatusSensor(
+            coordinator,
+            "now_playing",
+            "Now playing",
+            _now_playing_title,
+            icon="mdi:music-box-outline",
+            attributes=_now_playing_attributes,
+            entity_category=None,
+        ),
+    ]
+    if "sendspin" in coordinator.data:
+        found.append(
+            StatusSensor(
+                coordinator,
+                "sendspin",
+                "Sendspin",
+                _sendspin_status,
+                icon="mdi:speaker-wireless",
+                attributes=_sendspin_attributes,
+                device_class=SensorDeviceClass.ENUM,
+                options=SENDSPIN_STATUSES,
+            )
+        )
     sections = light_sections(coordinator)
     if "ledfx" in sections:
         devices = lambda e: e.lights("ledfx").get("devices") or {}  # noqa: E731

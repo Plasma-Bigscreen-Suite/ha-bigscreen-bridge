@@ -1,4 +1,4 @@
-"""LedFx playing or paused, through the bridge."""
+"""LedFx playing or paused, and pausing music for video, through the bridge."""
 
 from homeassistant.components.switch import SwitchEntity
 
@@ -26,8 +26,38 @@ class LedFxPlaying(BridgeEntity, SwitchEntity):
         await self.coordinator.command("ledfx_pause", paused=True)
 
 
+class MusicAutoPause(BridgeEntity, SwitchEntity):
+    """On: the bridge pauses Sendspin's music when another app starts playing."""
+
+    _attr_icon = "mdi:music-off"
+
+    def __init__(self, coordinator):
+        super().__init__(coordinator, "music_auto_pause", "Pause music for video")
+
+    @property
+    def _enabled(self):
+        return (self.coordinator.data.get("sendspin") or {}).get("auto_pause")
+
+    @property
+    def available(self):
+        return super().available and isinstance(self._enabled, bool)
+
+    @property
+    def is_on(self):
+        return self._enabled
+
+    async def async_turn_on(self, **kwargs):
+        await self.coordinator.command("set_music_auto_pause", enabled=True)
+
+    async def async_turn_off(self, **kwargs):
+        await self.coordinator.command("set_music_auto_pause", enabled=False)
+
+
 def entities(coordinator):
-    return [LedFxPlaying(coordinator)] if "ledfx" in light_sections(coordinator) else []
+    found = [LedFxPlaying(coordinator)] if "ledfx" in light_sections(coordinator) else []
+    if isinstance((coordinator.data.get("sendspin") or {}).get("auto_pause"), bool):
+        found.append(MusicAutoPause(coordinator))
+    return found
 
 
 async def async_setup_entry(hass, entry, async_add_entities):
