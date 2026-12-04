@@ -78,10 +78,12 @@ different subnets, enter the address by hand.
 
 ## Releases
 
-Push a tag `vX.Y.Z` equal to `version` in `custom_components/bigscreen_bridge/manifest.json`.
-hassfest and HACS validation run, then a GitHub release is published with generated
-notes. A tag such as `v0.3.0rc1` or `v0.3.0b1` makes a pre-release, which HACS shows
-only to those who turned on beta versions for this repository.
+CI comes from [shreyasajj/ci](https://github.com/shreyasajj/ci). Every push to `main`
+that passes CI (`report / CI passed`: lint, hassfest, HACS validation and the tests)
+is released as the next `vX.Y.Z`, computed from the commit messages since the last
+tag (`feat:` minor, `feat!:` major, anything else patch). The release carries
+`bigscreen_bridge.zip` with that version stamped into `manifest.json`, which HACS
+installs; the repository's `manifest.json` keeps the placeholder `0.0.0`.
 
 ## Typed media IDs
 
