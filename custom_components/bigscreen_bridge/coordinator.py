@@ -1,5 +1,6 @@
 """Push updates with periodic reconnect and identity verification."""
 
+import logging
 import time
 from datetime import timedelta
 
@@ -12,15 +13,15 @@ from .client import BridgeAuthError, BridgeClient, BridgeClientError
 from .const import DOMAIN
 
 DIAGNOSTICS_INTERVAL = 30  # seconds between reads of the bridge's diagnostics
+EVENT = f"{DOMAIN}_event"
+LOGGER = logging.getLogger(__name__)
 
 
 class BridgeCoordinator(DataUpdateCoordinator):
     def __init__(self, hass, entry):
-        import logging
-
         super().__init__(
             hass,
-            logging.getLogger(__name__),
+            LOGGER,
             name=DOMAIN,
             config_entry=entry,
             update_interval=timedelta(seconds=15),
@@ -29,13 +30,41 @@ class BridgeCoordinator(DataUpdateCoordinator):
         self.closing = False
         self.diagnostics = None  # the bridge's `diagnostics` reply; None until read or if unsupported
         self.diagnostics_at = 0.0
+        self.event_listeners = []  # callables (event name, data) of the event entities
         self.client = BridgeClient(
             async_get_clientsession(hass),
             entry.data["url"],
             entry.data["token"],
             self.async_set_updated_data,
             self._disconnected,
+            self._event,
         )
+
+    def async_add_event_listener(self, listener):
+        """Call `listener(name, data)` for every bridge event; returns the function that removes it."""
+        self.event_listeners.append(listener)
+
+        def remove():
+            if listener in self.event_listeners:
+                self.event_listeners.remove(listener)
+
+        return remove
+
+    def _event(self, frame):
+        """A bridge event: fired on the event bus as `bigscreen_bridge_event` and given to entities."""
+        name, data = frame.get("event"), frame.get("data")
+        if not isinstance(name, str) or not isinstance(data, dict):
+            return
+        if name == "glance_request":
+            return  # a request for Home Assistant to answer, not something that happened
+        self.hass.bus.async_fire(
+            EVENT, {**data, "bridge_id": self.entry.unique_id, "type": name, "at": frame.get("at")}
+        )
+        for listener in list(self.event_listeners):
+            try:
+                listener(name, data)
+            except Exception as exc:  # one entity must not drop the connection
+                LOGGER.warning("Event listener failed: %s", type(exc).__name__)
 
     def _disconnected(self):
         if not self.closing:

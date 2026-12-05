@@ -64,12 +64,13 @@ def validate_url(value):
 
 
 class BridgeClient:
-    def __init__(self, session, url, token, on_state=None, on_disconnect=None):
+    def __init__(self, session, url, token, on_state=None, on_disconnect=None, on_event=None):
         self.session = session
         self.url = validate_url(url)
         self.token = token
         self.on_state = on_state
         self.on_disconnect = on_disconnect
+        self.on_event = on_event
         self.state = None
         self.ws = None
         self.reader = None
@@ -118,6 +119,8 @@ class BridgeClient:
                     self.state = data
                     if self.on_state:
                         self.on_state(data)
+                elif data.get("type") == "event" and self.on_event:
+                    self.on_event(data)
                 elif data.get("type") == "result":
                     future = self.pending.get(data.get("id"))
                     if future and not future.done():
