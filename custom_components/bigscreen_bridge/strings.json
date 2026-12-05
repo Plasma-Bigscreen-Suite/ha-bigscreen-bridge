@@ -38,5 +38,32 @@
       "not_supported": "This bridge announces an unsupported protocol"
     },
     "flow_title": "{name}"
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Television settings",
+        "description": "How the television reaches Home Assistant for camera overlays, and which cameras it may ask for by itself.",
+        "data": {
+          "television_url": "Home Assistant address for the television",
+          "television_cameras": "Cameras the television may request"
+        },
+        "data_description": {
+          "television_url": "For example http://homeassistant.local:8123. Empty uses Home Assistant's internal URL.",
+          "television_cameras": "Cameras a program on the television may show without an automation sending them first."
+        }
+      }
+    },
+    "error": {
+      "invalid_url": "Enter an http(s) address without a path, query, or credentials"
+    }
+  },
+  "exceptions": {
+    "no_television_url": {
+      "message": "No Home Assistant address for the television: set one in this integration's options or set an internal URL"
+    },
+    "camera_not_found": {
+      "message": "Camera {entity_id} does not exist"
+    }
   }
 }

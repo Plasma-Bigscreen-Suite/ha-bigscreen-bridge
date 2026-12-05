@@ -3,13 +3,22 @@
 import aiohttp
 import voluptuous as vol
 from homeassistant import config_entries
+from homeassistant.core import callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
-from homeassistant.helpers.selector import TextSelector, TextSelectorConfig, TextSelectorType
+from homeassistant.helpers.selector import (
+    EntitySelector,
+    EntitySelectorConfig,
+    TextSelector,
+    TextSelectorConfig,
+    TextSelectorType,
+)
 
 from .client import BridgeAuthError, BridgeClient, BridgeClientError, pair, pairing_code, validate_url
 from .const import DOMAIN
 
 CODE_FIELD = TextSelector(TextSelectorConfig(type=TextSelectorType.TEXT))
+URL_FIELD = TextSelector(TextSelectorConfig(type=TextSelectorType.URL))
+CAMERAS_FIELD = EntitySelector(EntitySelectorConfig(domain="camera", multiple=True))
 
 
 async def credential(hass, url, value):
@@ -26,9 +35,42 @@ def failure(exc):
     return "cannot_connect"
 
 
+class OptionsFlow(config_entries.OptionsFlow):
+    """The Home Assistant address the television uses, and cameras it may ask for itself."""
+
+    async def async_step_init(self, user_input=None):
+        errors = {}
+        options = self.config_entry.options
+        if user_input is not None:
+            url = (user_input.get("television_url") or "").strip()
+            try:
+                data = {"television_url": validate_url(url)} if url else {}
+            except ValueError:
+                errors["television_url"] = "invalid_url"
+            else:
+                data["television_cameras"] = list(user_input.get("television_cameras", []))
+                return self.async_create_entry(data=data)
+        schema = vol.Schema(
+            {
+                vol.Optional(
+                    "television_url", description={"suggested_value": options.get("television_url")}
+                ): URL_FIELD,
+                vol.Optional("television_cameras", default=list(options.get("television_cameras", []))): (
+                    CAMERAS_FIELD
+                ),
+            }
+        )
+        return self.async_show_form(step_id="init", data_schema=schema, errors=errors)
+
+
 class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     VERSION = 1
     _found = None
+
+    @staticmethod
+    @callback
+    def async_get_options_flow(config_entry):
+        return OptionsFlow()
 
     async def async_step_zeroconf(self, discovery_info):
         """A bridge announced itself; only the private token is still needed."""
