@@ -1,9 +1,9 @@
 # CI on every push and pull request (shreyasajj/ci); every push to main that passes CI is
 # released as vX.Y.Z with bigscreen_bridge.zip attached, which HACS installs.
 #
-# The integration's tests live in the bridge repository, because they run it against the real
-# bridge; the `tests` job checks the bridge out inside the workspace and runs them here, with
-# coverage of custom_components. The required check is `report / CI passed`.
+# The integration level lives in the bridge repository, because it runs the integration against
+# the real bridge; the `tests` job checks the bridge out inside the workspace and runs its
+# tests/integration here, with coverage of custom_components. The required check is `report / CI passed`.
 name: CI
 
 on:
@@ -21,7 +21,7 @@ concurrency:
 permissions: {}
 
 env:
-  BRIDGE_REPOSITORY: shreyasajj/bigscreen-bridge
+  BRIDGE_REPOSITORY: Plasma-Bigscreen-Suite/bigscreen-bridge
 
 jobs:
   ci:
@@ -41,7 +41,7 @@ jobs:
     permissions:
       contents: read
     outputs:
-      test-levels: unit
+      test-levels: integration
     env:
       BIGSCREEN_INTEGRATION: ${{ github.workspace }}
     steps:
@@ -80,13 +80,12 @@ jobs:
       - name: Integration tests from the bridge repository
         uses: shreyasajj/ci/actions/test-level@latest
         with:
-          level: unit
+          level: integration
           working-directory: bridge
           command: >-
-            grep -l custom_components tests/test_*.py | xargs python -m pytest
-            --junitxml="$CI_RESULTS_DIR/junit.xml"
+            python -m pytest --junitxml="$CI_RESULTS_DIR/junit.xml"
             --cov="$BIGSCREEN_INTEGRATION/custom_components/bigscreen_bridge" --cov-branch
-            --cov-report=xml:"$CI_COVERAGE_DIR/coverage.xml"
+            --cov-report=xml:"$CI_COVERAGE_DIR/coverage.xml" tests/integration
 
   report:
     needs: [ci, tests]

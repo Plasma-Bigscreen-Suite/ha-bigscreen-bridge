@@ -6,7 +6,7 @@ you native media players for the TV and its apps.
 
 This repository holds only the Home Assistant side, packaged for
 [HACS](https://hacs.xyz). The bridge service that runs on the TV, and the patches
-for the four supported apps, live in the separate [bigscreen-bridge](https://github.com/shreyasajj/bigscreen-bridge) repository. Without
+for the four supported apps, live in the separate [bigscreen-bridge](https://github.com/Plasma-Bigscreen-Suite/bigscreen-bridge) repository. Without
 the bridge running on the TV this integration has nothing to connect to.
 
 ## What you get
@@ -59,7 +59,7 @@ integration.
 ## Install
 
 1. In HACS open the menu, choose **Custom repositories**, add
-   `https://github.com/shreyasajj/ha-bigscreen-bridge` with type **Integration**.
+   `https://github.com/Plasma-Bigscreen-Suite/ha-bigscreen-bridge` with type **Integration**.
 2. Install **Bigscreen Bridge** and restart Home Assistant.
 3. A bridge on the same network segment appears under **Settings → Devices &
    services → Discovered**. Otherwise choose **Add integration → Bigscreen Bridge**
@@ -109,7 +109,9 @@ data:
 
 ## Status
 
-Version 0.4.0. Its automated tests run against Home Assistant 2026.11.2; pairing
+The current version is the latest
+[release](https://github.com/Plasma-Bigscreen-Suite/ha-bigscreen-bridge/releases).
+Its automated tests run against Home Assistant 2026.11.2; pairing
 with a code was also tested against the bridge on a real TV, but not yet from a
 running Home Assistant. Version 0.2.1 was also tested in a temporary Home Assistant
 instance against a real TV. The minimum version in
