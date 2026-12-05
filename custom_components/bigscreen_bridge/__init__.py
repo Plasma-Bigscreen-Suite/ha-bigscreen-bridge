@@ -16,6 +16,9 @@ PLATFORMS = [
     Platform.SWITCH,
     Platform.LIGHT,
     Platform.SCENE,
+    Platform.BUTTON,
+    Platform.SELECT,
+    Platform.EVENT,
 ]
 
 

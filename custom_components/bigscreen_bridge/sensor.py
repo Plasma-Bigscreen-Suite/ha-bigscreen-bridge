@@ -4,6 +4,7 @@ from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, Sen
 from homeassistant.const import PERCENTAGE, EntityCategory
 from homeassistant.util import dt as dt_util
 
+from . import components
 from .entity import APP_NAMES, BridgeEntity, light_sections
 
 
@@ -286,3 +287,4 @@ def entities(coordinator):
 
 async def async_setup_entry(hass, entry, async_add_entities):
     async_add_entities(entities(entry.runtime_data))
+    components.async_add_when_present(entry, entry.runtime_data, async_add_entities, components.sensors)

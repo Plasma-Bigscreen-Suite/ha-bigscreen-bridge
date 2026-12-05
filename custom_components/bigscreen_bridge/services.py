@@ -264,7 +264,7 @@ def coordinators(hass, data):
     raise ServiceValidationError(translation_domain=DOMAIN, translation_key="no_target")
 
 
-def _failure(exc):
+def failure(exc):
     code = getattr(exc, "code", None) or "unavailable"
     if code == "unsupported":
         return HomeAssistantError(translation_domain=DOMAIN, translation_key="component_unavailable")
@@ -282,7 +282,7 @@ def _handler(hass, command, build):
             try:
                 await coordinator.client.command(command, **filled)
             except (BridgeClientError, aiohttp.ClientError, TimeoutError) as exc:
-                raise _failure(exc) from exc
+                raise failure(exc) from exc
             # Signed URLs for these may be renewed when the television asks (glance_request).
             coordinator.sent_cameras |= cameras
 

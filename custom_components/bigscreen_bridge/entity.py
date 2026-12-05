@@ -19,7 +19,8 @@ class BridgeEntity(CoordinatorEntity):
     def __init__(self, coordinator, key, name):
         super().__init__(coordinator)
         self.key = key
-        self._attr_name = name
+        if name is not None:
+            self._attr_name = name
         device_id = coordinator.data["device_id"]
         self._attr_unique_id = f"{device_id}_{key}"
         self._attr_device_info = DeviceInfo(

@@ -58,6 +58,138 @@
       "invalid_url": "Enter an http(s) address without a path, query, or credentials"
     }
   },
+  "entity": {
+    "binary_sensor": {
+      "glance_active": {
+        "name": "Glance overlay"
+      },
+      "ambient_active": {
+        "name": "Ambient running"
+      }
+    },
+    "button": {
+      "glance_expand": {
+        "name": "Expand overlay"
+      },
+      "glance_minimize": {
+        "name": "Minimize overlay"
+      },
+      "glance_dismiss": {
+        "name": "Dismiss overlay"
+      },
+      "ambient_start": {
+        "name": "Start Ambient"
+      },
+      "ambient_stop": {
+        "name": "Stop Ambient"
+      },
+      "ambient_next": {
+        "name": "Next Ambient picture"
+      },
+      "assist_activate": {
+        "name": "Activate assistant"
+      }
+    },
+    "event": {
+      "glance_events": {
+        "name": "Glance",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "overlay_shown": "Overlay shown",
+              "overlay_expanded": "Overlay expanded",
+              "overlay_minimized": "Overlay minimized",
+              "overlay_dismissed": "Overlay dismissed",
+              "experience_opened": "Experience opened",
+              "experience_closed": "Experience closed",
+              "component_available": "Component available",
+              "component_unavailable": "Component unavailable"
+            }
+          }
+        }
+      },
+      "ambient_events": {
+        "name": "Ambient",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "ambient_started": "Ambient started",
+              "ambient_stopped": "Ambient stopped",
+              "component_available": "Component available",
+              "component_unavailable": "Component unavailable"
+            }
+          }
+        }
+      },
+      "assist_events": {
+        "name": "Assistant",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "assist_activated": "Assistant activated",
+              "assist_completed": "Assistant finished",
+              "component_available": "Component available",
+              "component_unavailable": "Component unavailable"
+            }
+          }
+        }
+      }
+    },
+    "select": {
+      "ambient_source": {
+        "name": "Ambient source",
+        "state": {
+          "scenic": "Scenic",
+          "immich": "Immich"
+        }
+      },
+      "ambient_collection": {
+        "name": "Ambient collection"
+      },
+      "ambient_style": {
+        "name": "Ambient style",
+        "state": {
+          "kenburns": "Ken Burns",
+          "pan": "Pan",
+          "crossfade": "Crossfade",
+          "still": "Still"
+        }
+      },
+      "assist_wake_word_mode": {
+        "name": "Wake word mode",
+        "state": {
+          "local": "On the television",
+          "home_assistant": "Home Assistant",
+          "off": "Off"
+        }
+      }
+    },
+    "sensor": {
+      "assist_state": {
+        "name": "Assistant",
+        "state": {
+          "idle": "Idle",
+          "wake": "Woken",
+          "listening": "Listening",
+          "processing": "Processing",
+          "responding": "Responding",
+          "executing": "Executing",
+          "error": "Error"
+        }
+      },
+      "glance_experience": {
+        "name": "Glance experience"
+      }
+    },
+    "switch": {
+      "ambient_enabled": {
+        "name": "Ambient when idle"
+      },
+      "assist_wake_word": {
+        "name": "Wake word"
+      }
+    }
+  },
   "exceptions": {
     "no_television_url": {
       "message": "No Home Assistant address for the television: set one in this integration's options or set an internal URL"
