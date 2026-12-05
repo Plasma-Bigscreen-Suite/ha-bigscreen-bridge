@@ -1,0 +1,371 @@
+# Actions of the Bigscreen Bridge integration; names and descriptions are in strings.json.
+show_overlay:
+  target:
+    device:
+      integration: "bigscreen_bridge"
+    entity:
+      integration: "bigscreen_bridge"
+  fields:
+    camera_entity:
+      example: "camera.front_door"
+      selector:
+        entity:
+          domain: "camera"
+    image_url:
+      example: "https://example.com/picture.jpg"
+      selector:
+        text:
+          type: "url"
+    video_url:
+      example: "https://example.com/clip.mp4"
+      selector:
+        text:
+          type: "url"
+    notification:
+      example:
+        title: "Washer"
+        message: "The laundry is done"
+        icon: "dialog-information"
+      selector:
+        object: {}
+    sensor_items:
+      example: [{"label": "Inside", "value": 21.5, "unit": "°C"}]
+      selector:
+        object: {}
+    title:
+      example: "Front door"
+      selector:
+        text: {}
+    snapshot_interval:
+      example: 5
+      selector:
+        number:
+          min: 1
+          max: 60
+          step: 1
+          mode: "box"
+          unit_of_measurement: "s"
+    presentation:
+      example: "passive"
+      selector:
+        select:
+          options: ["passive", "interactive", "fullscreen"]
+    position:
+      example: "top_right"
+      selector:
+        select:
+          options: ["top_right", "top_left", "bottom_right", "bottom_left", "center"]
+    width:
+      example: 0.28
+      selector:
+        number:
+          min: 0.1
+          max: 1.0
+          step: 0.01
+          mode: "box"
+    aspect:
+      example: "16:9"
+      selector:
+        select:
+          options: ["16:9", "4:3", "1:1", "auto"]
+    margin:
+      example: 48
+      selector:
+        number:
+          min: 0
+          max: 400
+          step: 1
+          mode: "box"
+          unit_of_measurement: "px"
+    radius:
+      example: 16
+      selector:
+        number:
+          min: 0
+          max: 64
+          step: 1
+          mode: "box"
+          unit_of_measurement: "px"
+    opacity:
+      example: 1.0
+      selector:
+        number:
+          min: 0.2
+          max: 1.0
+          step: 0.05
+          mode: "box"
+    duration:
+      example: 30
+      selector:
+        number:
+          min: 0
+          max: 3600
+          step: 1
+          mode: "box"
+          unit_of_measurement: "s"
+    priority:
+      example: 50
+      selector:
+        number:
+          min: 0
+          max: 100
+          step: 1
+          mode: "box"
+    muted:
+      example: true
+      selector:
+        boolean: {}
+    pause_media:
+      example: false
+      selector:
+        boolean: {}
+    expandable:
+      example: true
+      selector:
+        boolean: {}
+    animation:
+      example: "fade"
+      selector:
+        select:
+          options: ["fade", "slide", "none"]
+    key:
+      example: "doorbell"
+      selector:
+        text: {}
+open_experience:
+  target:
+    device:
+      integration: "bigscreen_bridge"
+    entity:
+      integration: "bigscreen_bridge"
+  fields:
+    experience:
+      required: true
+      example: "camera"
+      selector:
+        select:
+          options: ["camera", "cameras", "tv-controls", "image", "video", "dashboard"]
+          custom_value: true
+    camera_entity:
+      example: "camera.front_door"
+      selector:
+        entity:
+          domain: "camera"
+    camera_entities:
+      example: ["camera.front_door", "camera.garden"]
+      selector:
+        entity:
+          domain: "camera"
+          multiple: true
+    url:
+      example: "https://example.com/picture.jpg"
+      selector:
+        text:
+          type: "url"
+    presentation:
+      example: "fullscreen"
+      selector:
+        select:
+          options: ["passive", "interactive", "fullscreen"]
+    pause_media:
+      example: true
+      selector:
+        boolean: {}
+expand_overlay:
+  target:
+    device:
+      integration: "bigscreen_bridge"
+    entity:
+      integration: "bigscreen_bridge"
+  fields:
+    overlay_id:
+      selector:
+        text: {}
+minimize_overlay:
+  target:
+    device:
+      integration: "bigscreen_bridge"
+    entity:
+      integration: "bigscreen_bridge"
+  fields:
+    overlay_id:
+      selector:
+        text: {}
+dismiss_overlay:
+  target:
+    device:
+      integration: "bigscreen_bridge"
+    entity:
+      integration: "bigscreen_bridge"
+  fields:
+    overlay_id:
+      selector:
+        text: {}
+    all:
+      example: false
+      selector:
+        boolean: {}
+start_ambient:
+  target:
+    device:
+      integration: "bigscreen_bridge"
+    entity:
+      integration: "bigscreen_bridge"
+  fields:
+    reason:
+      example: "evening"
+      selector:
+        text: {}
+stop_ambient:
+  target:
+    device:
+      integration: "bigscreen_bridge"
+    entity:
+      integration: "bigscreen_bridge"
+configure_ambient:
+  target:
+    device:
+      integration: "bigscreen_bridge"
+    entity:
+      integration: "bigscreen_bridge"
+  fields:
+    enabled:
+      example: true
+      selector:
+        boolean: {}
+    source:
+      example: "scenic"
+      selector:
+        select:
+          options: ["scenic", "immich"]
+    collection:
+      example: "earth"
+      selector:
+        text: {}
+    style:
+      example: "kenburns"
+      selector:
+        select:
+          options: ["kenburns", "pan", "crossfade", "still"]
+    interval:
+      example: 30
+      selector:
+        number:
+          min: 5
+          max: 3600
+          step: 1
+          mode: "box"
+          unit_of_measurement: "s"
+    show_clock:
+      example: true
+      selector:
+        boolean: {}
+    show_date:
+      example: true
+      selector:
+        boolean: {}
+    show_music:
+      example: true
+      selector:
+        boolean: {}
+    idle_timeout:
+      example: 600
+      selector:
+        number:
+          min: 30
+          max: 86400
+          step: 1
+          mode: "box"
+          unit_of_measurement: "s"
+    albums:
+      example: ["album-id"]
+      selector:
+        text:
+          multiple: true
+    people:
+      example: ["person-id"]
+      selector:
+        text:
+          multiple: true
+    people_match:
+      example: "any"
+      selector:
+        select:
+          options: ["any", "all"]
+    favorites:
+      example: false
+      selector:
+        boolean: {}
+    tags:
+      example: ["tag-id"]
+      selector:
+        text:
+          multiple: true
+    taken_after:
+      example: "2020-01-01"
+      selector:
+        date: {}
+    taken_before:
+      example: "2024-12-31"
+      selector:
+        date: {}
+    media:
+      example: "photos"
+      selector:
+        select:
+          options: ["photos", "videos", "both"]
+    motion:
+      example: "full"
+      selector:
+        select:
+          options: ["full", "reduced", "none"]
+    cache_limit_mb:
+      example: 1024
+      selector:
+        number:
+          min: 64
+          max: 65536
+          step: 1
+          mode: "box"
+          unit_of_measurement: "MB"
+    paused_video_timeout:
+      example: 0
+      selector:
+        number:
+          min: 0
+          max: 86400
+          step: 1
+          mode: "box"
+          unit_of_measurement: "s"
+    expose_photo_details:
+      example: false
+      selector:
+        boolean: {}
+    overscan:
+      example: 0
+      selector:
+        number:
+          min: 0
+          max: 10
+          step: 0.5
+          mode: "box"
+          unit_of_measurement: "%"
+activate_assistant:
+  target:
+    device:
+      integration: "bigscreen_bridge"
+    entity:
+      integration: "bigscreen_bridge"
+launch_application:
+  target:
+    device:
+      integration: "bigscreen_bridge"
+    entity:
+      integration: "bigscreen_bridge"
+  fields:
+    application:
+      required: true
+      example: "stremio"
+      selector:
+        select:
+          options: ["couchside", "stremio", "flimmer", "vacuumtube"]
