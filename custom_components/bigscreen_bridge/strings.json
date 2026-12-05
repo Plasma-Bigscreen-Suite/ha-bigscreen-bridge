@@ -49,7 +49,7 @@
           "television_cameras": "Cameras the television may request"
         },
         "data_description": {
-          "television_url": "For example http://homeassistant.local:8123. Empty uses Home Assistant's internal URL.",
+          "television_url": "The address and port the television uses to reach Home Assistant. Empty uses Home Assistant's internal URL.",
           "television_cameras": "Cameras a program on the television may show without an automation sending them first."
         }
       }

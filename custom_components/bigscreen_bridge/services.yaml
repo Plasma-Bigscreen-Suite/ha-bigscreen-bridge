@@ -1,8 +1,6 @@
 # Actions of the Bigscreen Bridge integration; names and descriptions are in strings.json.
 show_overlay:
   target:
-    device:
-      integration: "bigscreen_bridge"
     entity:
       integration: "bigscreen_bridge"
   fields:
@@ -134,8 +132,6 @@ show_overlay:
         text: {}
 open_experience:
   target:
-    device:
-      integration: "bigscreen_bridge"
     entity:
       integration: "bigscreen_bridge"
   fields:
@@ -173,8 +169,6 @@ open_experience:
         boolean: {}
 expand_overlay:
   target:
-    device:
-      integration: "bigscreen_bridge"
     entity:
       integration: "bigscreen_bridge"
   fields:
@@ -183,8 +177,6 @@ expand_overlay:
         text: {}
 minimize_overlay:
   target:
-    device:
-      integration: "bigscreen_bridge"
     entity:
       integration: "bigscreen_bridge"
   fields:
@@ -193,8 +185,6 @@ minimize_overlay:
         text: {}
 dismiss_overlay:
   target:
-    device:
-      integration: "bigscreen_bridge"
     entity:
       integration: "bigscreen_bridge"
   fields:
@@ -207,8 +197,6 @@ dismiss_overlay:
         boolean: {}
 start_ambient:
   target:
-    device:
-      integration: "bigscreen_bridge"
     entity:
       integration: "bigscreen_bridge"
   fields:
@@ -218,14 +206,10 @@ start_ambient:
         text: {}
 stop_ambient:
   target:
-    device:
-      integration: "bigscreen_bridge"
     entity:
       integration: "bigscreen_bridge"
 configure_ambient:
   target:
-    device:
-      integration: "bigscreen_bridge"
     entity:
       integration: "bigscreen_bridge"
   fields:
@@ -352,14 +336,10 @@ configure_ambient:
           unit_of_measurement: "%"
 activate_assistant:
   target:
-    device:
-      integration: "bigscreen_bridge"
     entity:
       integration: "bigscreen_bridge"
 launch_application:
   target:
-    device:
-      integration: "bigscreen_bridge"
     entity:
       integration: "bigscreen_bridge"
   fields:
