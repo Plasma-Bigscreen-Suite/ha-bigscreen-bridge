@@ -121,3 +121,20 @@ DIAGNOSTICS = {
     "kwin": {"windows": 2},
     "warnings": [{"message": "w", "at": "2026-12-05T10:00:00+00:00"}],
 }
+
+
+# `snapshot.update` as bigscreen-bridge reports it (its update_control.describe()).
+UPDATE = {
+    "installed": "0.5.0",
+    "latest": "0.5.1",
+    "available": True,
+    "release_url": "https://github.com/Plasma-Bigscreen-Suite/bigscreen-bridge/releases/tag/v0.5.1",
+    "channel": "stable",
+    "auto": True,
+    "checked_at": "2026-12-06T09:00:00.000Z",
+    "check_error": None,
+    "running": False,
+    "phase": "idle",
+    "target": None,
+    "last_result": None,
+}

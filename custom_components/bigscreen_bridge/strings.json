@@ -194,6 +194,11 @@
       "assist_wake_word": {
         "name": "Wake word"
       }
+    },
+    "update": {
+      "bridge_update": {
+        "name": "Bridge"
+      }
     }
   },
   "exceptions": {
@@ -214,6 +219,9 @@
     },
     "untrusted_origin": {
       "message": "The television does not trust {origin} yet. On the television open Glance Settings → Sources and allow it."
+    },
+    "update_refused": {
+      "message": "The bridge did not do it ({code}): {message}"
     }
   },
   "services": {
