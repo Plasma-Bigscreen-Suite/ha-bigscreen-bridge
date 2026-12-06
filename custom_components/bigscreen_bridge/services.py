@@ -6,6 +6,8 @@ the bounds of the shared contract, and becomes one bridge command per television
 are turned into signed sources first (`camera_sources.py`).
 """
 
+from urllib.parse import urlsplit
+
 import aiohttp
 import voluptuous as vol
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
@@ -264,13 +266,52 @@ def coordinators(hass, data):
     raise ServiceValidationError(translation_domain=DOMAIN, translation_key="no_target")
 
 
-def failure(exc):
+def failure(exc, origin=None):
+    """The translated error for a refused command; `origin` is the one sent, if the TV does not say."""
     code = getattr(exc, "code", None) or "unavailable"
     if code == "unsupported":
         return HomeAssistantError(translation_domain=DOMAIN, translation_key="component_unavailable")
+    origin = getattr(exc, "origin", None) or origin
+    if code == "untrusted" and origin:
+        return HomeAssistantError(
+            translation_domain=DOMAIN,
+            translation_key="untrusted_origin",
+            translation_placeholders={"origin": origin},
+        )
     return HomeAssistantError(
         translation_domain=DOMAIN, translation_key="command_failed", translation_placeholders={"code": code}
     )
+
+
+def origin_of(url):
+    """`scheme://host:port` as Glance writes it (lower case, the port always given)."""
+    parts = urlsplit(url)
+    host = f"[{parts.hostname}]" if ":" in parts.hostname else parts.hostname
+    return f"{parts.scheme}://{host}:{parts.port or (443 if parts.scheme == 'https' else 80)}"
+
+
+def first_origin(value):
+    """The origin of the first `url` in a request: what an older television refused without saying."""
+    if isinstance(value, dict):
+        if isinstance(value.get("url"), str):
+            return origin_of(value["url"])
+        value = list(value.values())
+    if isinstance(value, list):
+        for item in value:
+            if found := first_origin(item):
+                return found
+    return None
+
+
+async def send(hass, coordinator, command, arguments):
+    """One bridge command to one television, with camera sources filled in and errors translated."""
+    filled, cameras = await fill_sources(hass, coordinator.entry, command, arguments)
+    try:
+        await coordinator.client.command(command, **filled)
+    except (BridgeClientError, aiohttp.ClientError, TimeoutError) as exc:
+        raise failure(exc, first_origin(filled)) from exc
+    # Signed URLs for these may be renewed when the television asks (glance_request).
+    coordinator.sent_cameras |= cameras
 
 
 def _handler(hass, command, build):
@@ -278,13 +319,7 @@ def _handler(hass, command, build):
         data = dict(call.data)
         arguments = build(data)
         for coordinator in coordinators(hass, data):
-            filled, cameras = await fill_sources(hass, coordinator.entry, command, arguments)
-            try:
-                await coordinator.client.command(command, **filled)
-            except (BridgeClientError, aiohttp.ClientError, TimeoutError) as exc:
-                raise failure(exc) from exc
-            # Signed URLs for these may be renewed when the television asks (glance_request).
-            coordinator.sent_cameras |= cameras
+            await send(hass, coordinator, command, arguments)
 
     return handle
 

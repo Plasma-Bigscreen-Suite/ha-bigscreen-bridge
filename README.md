@@ -94,6 +94,53 @@ data:
   key: doorbell
 ```
 
+### Show a camera on the television
+
+1. **Configure** the integration (Settings → Devices & services → Bigscreen Bridge →
+   Configure):
+   - **Home Assistant address for the television**: the address the TV uses to reach Home
+     Assistant, for example `http://homeassistant.local:8123`. Empty uses Home Assistant's
+     internal URL.
+   - **Cameras the television may request**: pick the cameras to offer. Empty offers every
+     camera.
+2. On the TV's device page (or a dashboard) use the select **Camera on screen**. Its options are
+   **None** and the cameras by name; the attribute `cameras` maps each name to its entity id.
+   Choosing a camera shows it in the corner with the TV's defaults (Glance Settings →
+   Overlays); **Expand overlay** makes it fullscreen. **None** closes it. The select follows what
+   the TV shows, so it returns to **None** when the overlay closes or times out, and shows a
+   camera an automation put up.
+3. The first time, the TV refuses the camera because it does not trust Home Assistant's address
+   yet. The select stays at **None** and Home Assistant says "The television does not trust
+   http://homeassistant.local:8123 yet. On the television open Glance Settings → Sources and
+   allow it." The TV shows "Camera blocked" for a moment.
+4. On the TV open **Glance Settings**, go to **Sources** and press OK on **Allow Home Assistant
+   at http://homeassistant.local:8123**. **Cancel** is selected: press Down to **Allow**, then
+   OK. Choose the camera again in Home Assistant.
+
+The select is there only when the TV's Glance can show cameras. For a doorbell, any automation
+can choose the option, or call the action with more control:
+
+```yaml
+automation:
+  - alias: Doorbell on the TV
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.doorbell
+        to: "on"
+    actions:
+      - action: select.select_option
+        target:
+          entity_id: select.living_room_tv_camera_on_screen
+        data:
+          option: Front door
+      # or, with its own position, time and priority:
+      # - action: bigscreen_bridge.show_overlay
+      #   data: {camera_entity: camera.front_door, duration: 60, priority: 80, key: doorbell}
+```
+
+This was tested against the real bridge with a stand-in Glance, and Glance's settings window on
+its own; not yet with a real camera on a TV.
+
 ### Cameras and the two options
 
 Glance holds no Home Assistant token. For a camera, Home Assistant sends the TV the
@@ -106,20 +153,22 @@ Two options, under **Configure** on the integration:
 - **Home Assistant address for the television**: the address the TV uses to reach
   Home Assistant, for example `http://homeassistant.local:8123`. Empty uses Home
   Assistant's internal URL.
-- **Cameras the television may request**: cameras a program on the TV may show
-  without an automation having sent them first. Other requests from the TV are
-  refused.
+- **Cameras the television may request**: the cameras **Camera on screen** offers
+  (empty: every camera), and those a program on the TV may show without an automation
+  having sent them first. Other requests from the TV are refused.
 
-Glance only loads addresses whose origin is in its `trusted_origins` setting, so add
-the Home Assistant address above there, and the origin of any image, video or
-dashboard URL you send.
+Glance only loads addresses whose origin is in its `trusted_origins` setting, so the
+Home Assistant address above has to be allowed there once (see above), as well as the
+origin of any image, video or dashboard URL you send. An action refused for this
+reason fails with "The television does not trust <origin> yet".
 
 ### Entities
 
 Added to the TV device when its component first appears, and unavailable while it is
 not running:
 - **Glance:** **Glance overlay** (on while something is shown), **Glance experience**,
-  buttons **Expand overlay**, **Minimize overlay** and **Dismiss overlay**.
+  select **Camera on screen** (when Glance can show cameras), buttons **Expand overlay**,
+  **Minimize overlay** and **Dismiss overlay**.
 - **Ambient:** **Ambient running**, switch **Ambient when idle**, selects **Ambient
   source**, **Ambient collection** and **Ambient style**, buttons **Start Ambient**,
   **Stop Ambient** and **Next Ambient picture**.

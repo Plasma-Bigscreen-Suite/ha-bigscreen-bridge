@@ -11,10 +11,21 @@ import aiohttp
 COMMAND_TIMEOUT = 100
 
 
+# An origin as Glance reports it: lower-case scheme and host, the port always written out.
+ORIGIN = re.compile(r"https?://(?:[a-z0-9.-]{1,253}|\[[0-9a-f:.]{2,45}\]):[0-9]{1,5}")
+
+
 class BridgeClientError(Exception):
-    def __init__(self, message, code=None):
+    def __init__(self, message, code=None, origin=None):
         super().__init__(message)
         self.code = code  # the bridge's machine-readable error code, when it sent one
+        self.origin = origin  # for `untrusted`: the origin the television refused, when it said
+
+
+def refused_origin(error):
+    """The origin in an `untrusted` error, when a newer bridge and Glance name a well-formed one."""
+    origin = error.get("origin") if error.get("code") == "untrusted" else None
+    return origin if isinstance(origin, str) and ORIGIN.fullmatch(origin) else None
 
 
 class BridgeAuthError(BridgeClientError):
@@ -147,7 +158,8 @@ class BridgeClient:
             # A cold launch waits for a window, then readiness, then the navigation itself.
             response = await asyncio.wait_for(future, COMMAND_TIMEOUT)
             if not response["ok"]:
-                raise BridgeClientError(response["error"]["message"], response["error"].get("code"))
+                error = response["error"]
+                raise BridgeClientError(error["message"], error.get("code"), refused_origin(error))
             return response["result"]
         finally:
             self.pending.pop(request_id, None)

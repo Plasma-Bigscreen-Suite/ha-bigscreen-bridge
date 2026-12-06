@@ -17,6 +17,19 @@
         priority: 80
         key: doorbell
 
+- alias: Doorbell through the Camera on screen select
+  # The same with the select: the camera shows with the TV's own defaults (Glance Settings).
+  triggers:
+    - trigger: state
+      entity_id: binary_sensor.doorbell
+      to: "on"
+  actions:
+    - action: select.select_option
+      target:
+        entity_id: select.living_room_tv_camera_on_screen
+      data:
+        option: Front door
+
 - alias: Front door fullscreen, pausing what plays
   triggers:
     - trigger: state
