@@ -1,9 +1,15 @@
 # CI on every push and pull request (shreyasajj/ci); every push to main that passes CI is
 # released as vX.Y.Z with bigscreen_bridge.zip attached, which HACS installs.
 #
-# The integration level lives in the bridge repository, because it runs the integration against
-# the real bridge; the `tests` job checks the bridge out inside the workspace and runs its
-# tests/integration here, with coverage of custom_components. The required check is `report / CI passed`.
+# Three test levels:
+#   tests/unit         (here) pure functions of the integration;
+#   tests/component    (here) the integration in a real Home Assistant against a stand-in bridge;
+#   integration        the bridge repository's tests/integration, which run this integration
+#                      against the real bridge: the `tests` job checks the bridge out inside the
+#                      workspace and runs them with coverage of custom_components.
+# The unit and component levels use this repository's lock (requirements-test.txt, the Home
+# Assistant version pytest-homeassistant-custom-component pins); the integration level uses the
+# bridge's lock. The required check is `report / CI passed`.
 name: CI
 
 on:
@@ -31,11 +37,15 @@ jobs:
     with:
       # Home Assistant releases from 2026.3 on need Python >= 3.14.2.
       python-version: "3.14"
+      # This repository's own lock file, compiled with hashes.
+      install: pip install -r requirements-test.txt
       source: custom_components/bigscreen_bridge
+      unit: tests/unit
+      component: tests/component
       ha-validate: true
 
   tests:
-    name: Tests against the bridge
+    name: Integration tests (bridge repository)
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -82,10 +92,17 @@ jobs:
         with:
           level: integration
           working-directory: bridge
-          command: >-
-            python -m pytest --junitxml="$CI_RESULTS_DIR/junit.xml"
-            --cov="$BIGSCREEN_INTEGRATION/custom_components/bigscreen_bridge" --cov-branch
-            --cov-report=xml:"$CI_COVERAGE_DIR/coverage.xml" tests/integration
+          command: |
+            # The bridge keeps these tests in tests/integration; an older bridge branch has
+            # them flat in tests/.
+            if [ -f tests/integration/conftest.py ]; then
+              set -- tests/integration
+            else
+              set -- $(grep -l custom_components tests/test_*.py)
+            fi
+            python -m pytest --junitxml="$CI_RESULTS_DIR/junit.xml" \
+              --cov="$BIGSCREEN_INTEGRATION/custom_components/bigscreen_bridge" --cov-branch \
+              --cov-report=xml:"$CI_COVERAGE_DIR/coverage.xml" "$@"
 
   report:
     needs: [ci, tests]
