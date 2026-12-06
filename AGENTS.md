@@ -42,12 +42,14 @@ separate `bigscreen-bridge` repository
 
 ## Checks
 
-CI comes from https://github.com/shreyasajj/ci (`.github/workflows/ci.yml`): ruff,
-hassfest, HACS validation and three test levels: `unit` and `component` from this
-repository, and `integration`, the bridge repository's `tests/integration` (a same-named
-bridge branch when there is one, else `main`). The required check is `report / CI passed`;
-it requires 100% combined line coverage of `custom_components/bigscreen_bridge` over the
-three levels.
+CI comes from https://github.com/shreyasajj/ci (`.github/workflows/ci.yml`): one call of the
+shared `python.yml` with ruff, hassfest, HACS validation and three test levels: `unit` and
+`component` from this repository, and `integration`, the bridge repository's
+`tests/integration`. `scripts/ci-install.sh` installs per job: `requirements-test.txt` for
+unit and component; for integration, a shallow checkout of the bridge (a same-named branch
+when there is one, else `main`) with the bridge's lock. Put a new test in the level it belongs
+to rather than adding a job. The required check is `report / CI passed`; it requires 100%
+combined line coverage of `custom_components/bigscreen_bridge` over the three levels.
 
 ## Shared CI rules
 
