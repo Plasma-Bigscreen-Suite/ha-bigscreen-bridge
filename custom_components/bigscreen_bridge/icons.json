@@ -1,0 +1,34 @@
+{
+  "services": {
+    "show_overlay": {
+      "service": "mdi:picture-in-picture-top-right"
+    },
+    "open_experience": {
+      "service": "mdi:fullscreen"
+    },
+    "expand_overlay": {
+      "service": "mdi:arrow-expand"
+    },
+    "minimize_overlay": {
+      "service": "mdi:arrow-collapse"
+    },
+    "dismiss_overlay": {
+      "service": "mdi:close-box-outline"
+    },
+    "start_ambient": {
+      "service": "mdi:image-filter-hdr"
+    },
+    "stop_ambient": {
+      "service": "mdi:image-off-outline"
+    },
+    "configure_ambient": {
+      "service": "mdi:image-edit-outline"
+    },
+    "activate_assistant": {
+      "service": "mdi:microphone-message"
+    },
+    "launch_application": {
+      "service": "mdi:application-outline"
+    }
+  }
+}

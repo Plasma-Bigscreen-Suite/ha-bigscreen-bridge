@@ -38,5 +38,451 @@
       "not_supported": "This bridge announces an unsupported protocol"
     },
     "flow_title": "{name}"
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Television settings",
+        "description": "How the television reaches Home Assistant for camera overlays, and which cameras it may ask for by itself.",
+        "data": {
+          "television_url": "Home Assistant address for the television",
+          "television_cameras": "Cameras the television may request"
+        },
+        "data_description": {
+          "television_url": "The address and port the television uses to reach Home Assistant. Empty uses Home Assistant's internal URL.",
+          "television_cameras": "Cameras a program on the television may show without an automation sending them first."
+        }
+      }
+    },
+    "error": {
+      "invalid_url": "Enter an http(s) address without a path, query, or credentials"
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "glance_active": {
+        "name": "Glance overlay"
+      },
+      "ambient_active": {
+        "name": "Ambient running"
+      }
+    },
+    "button": {
+      "glance_expand": {
+        "name": "Expand overlay"
+      },
+      "glance_minimize": {
+        "name": "Minimize overlay"
+      },
+      "glance_dismiss": {
+        "name": "Dismiss overlay"
+      },
+      "ambient_start": {
+        "name": "Start Ambient"
+      },
+      "ambient_stop": {
+        "name": "Stop Ambient"
+      },
+      "ambient_next": {
+        "name": "Next Ambient picture"
+      },
+      "assist_activate": {
+        "name": "Activate assistant"
+      }
+    },
+    "event": {
+      "glance_events": {
+        "name": "Glance",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "overlay_shown": "Overlay shown",
+              "overlay_expanded": "Overlay expanded",
+              "overlay_minimized": "Overlay minimized",
+              "overlay_dismissed": "Overlay dismissed",
+              "experience_opened": "Experience opened",
+              "experience_closed": "Experience closed",
+              "component_available": "Component available",
+              "component_unavailable": "Component unavailable"
+            }
+          }
+        }
+      },
+      "ambient_events": {
+        "name": "Ambient",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "ambient_started": "Ambient started",
+              "ambient_stopped": "Ambient stopped",
+              "component_available": "Component available",
+              "component_unavailable": "Component unavailable"
+            }
+          }
+        }
+      },
+      "assist_events": {
+        "name": "Assistant",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "assist_activated": "Assistant activated",
+              "assist_completed": "Assistant finished",
+              "component_available": "Component available",
+              "component_unavailable": "Component unavailable"
+            }
+          }
+        }
+      }
+    },
+    "select": {
+      "ambient_source": {
+        "name": "Ambient source",
+        "state": {
+          "scenic": "Scenic",
+          "immich": "Immich"
+        }
+      },
+      "ambient_collection": {
+        "name": "Ambient collection"
+      },
+      "ambient_style": {
+        "name": "Ambient style",
+        "state": {
+          "kenburns": "Ken Burns",
+          "pan": "Pan",
+          "crossfade": "Crossfade",
+          "still": "Still"
+        }
+      },
+      "assist_wake_word_mode": {
+        "name": "Wake word mode",
+        "state": {
+          "local": "On the television",
+          "home_assistant": "Home Assistant",
+          "off": "Off"
+        }
+      }
+    },
+    "sensor": {
+      "assist_state": {
+        "name": "Assistant",
+        "state": {
+          "idle": "Idle",
+          "wake": "Woken",
+          "listening": "Listening",
+          "processing": "Processing",
+          "responding": "Responding",
+          "executing": "Executing",
+          "error": "Error"
+        }
+      },
+      "glance_experience": {
+        "name": "Glance experience"
+      }
+    },
+    "switch": {
+      "ambient_enabled": {
+        "name": "Ambient when idle"
+      },
+      "assist_wake_word": {
+        "name": "Wake word"
+      }
+    }
+  },
+  "exceptions": {
+    "no_television_url": {
+      "message": "No Home Assistant address for the television: set one in this integration's options or set an internal URL"
+    },
+    "camera_not_found": {
+      "message": "Camera {entity_id} does not exist"
+    },
+    "no_target": {
+      "message": "Choose a Bigscreen television: several are set up, or the target names none"
+    },
+    "component_unavailable": {
+      "message": "The television cannot do this now: the component is not running or does not offer it"
+    },
+    "command_failed": {
+      "message": "The television refused the action ({code})"
+    }
+  },
+  "services": {
+    "show_overlay": {
+      "name": "Show overlay",
+      "description": "Shows a camera, image, video, notification or sensor values on the television.",
+      "fields": {
+        "camera_entity": {
+          "name": "Camera",
+          "description": "A camera to show. Home Assistant gives the television short-lived signed links to it."
+        },
+        "image_url": {
+          "name": "Image URL",
+          "description": "An image to show. Its origin must be in Glance's trusted origins."
+        },
+        "video_url": {
+          "name": "Video URL",
+          "description": "A video to show. Its origin must be in Glance's trusted origins."
+        },
+        "notification": {
+          "name": "Notification",
+          "description": "A notification with a title, and optionally a message (at most 500 characters) and an icon name."
+        },
+        "sensor_items": {
+          "name": "Sensor values",
+          "description": "One to eight values, each with a label, a value and optionally a unit. Needs a title."
+        },
+        "title": {
+          "name": "Title",
+          "description": "Title of the camera, image, video or sensor values."
+        },
+        "snapshot_interval": {
+          "name": "Snapshot interval",
+          "description": "Seconds between snapshots when a camera falls back to still images."
+        },
+        "presentation": {
+          "name": "Presentation",
+          "description": "Passive overlays take no keyboard input; interactive and fullscreen do."
+        },
+        "position": {
+          "name": "Position",
+          "description": "Where a passive overlay sits on the screen."
+        },
+        "width": {
+          "name": "Width",
+          "description": "Width as a fraction of the screen width."
+        },
+        "aspect": {
+          "name": "Aspect ratio",
+          "description": "Aspect ratio of the overlay."
+        },
+        "margin": {
+          "name": "Margin",
+          "description": "Distance from the screen edge, at 1080p scale."
+        },
+        "radius": {
+          "name": "Corner radius",
+          "description": "Rounding of the overlay's corners."
+        },
+        "opacity": {
+          "name": "Opacity",
+          "description": "Opacity of the overlay."
+        },
+        "duration": {
+          "name": "Duration",
+          "description": "Seconds until the overlay closes; 0 keeps it until dismissed."
+        },
+        "priority": {
+          "name": "Priority",
+          "description": "A higher priority replaces the overlay on screen; others wait in a queue."
+        },
+        "muted": {
+          "name": "Muted",
+          "description": "Play the overlay's audio muted."
+        },
+        "pause_media": {
+          "name": "Pause media",
+          "description": "Pause what is playing while the overlay is fullscreen, and resume it afterwards."
+        },
+        "expandable": {
+          "name": "Expandable",
+          "description": "Whether the overlay can be expanded to fullscreen."
+        },
+        "animation": {
+          "name": "Animation",
+          "description": "How the overlay appears."
+        },
+        "key": {
+          "name": "Key",
+          "description": "An overlay with the same key replaces this one instead of queueing."
+        }
+      }
+    },
+    "open_experience": {
+      "name": "Open experience",
+      "description": "Opens a Glance experience: a camera, a camera grid, the TV controls, an image, a video or a dashboard.",
+      "fields": {
+        "experience": {
+          "name": "Experience",
+          "description": "The experience to open."
+        },
+        "camera_entity": {
+          "name": "Camera",
+          "description": "The camera of the camera experience."
+        },
+        "camera_entities": {
+          "name": "Cameras",
+          "description": "Two to six cameras for the cameras grid."
+        },
+        "url": {
+          "name": "URL",
+          "description": "The address for the image, video or dashboard experience."
+        },
+        "presentation": {
+          "name": "Presentation",
+          "description": "How the experience is shown."
+        },
+        "pause_media": {
+          "name": "Pause media",
+          "description": "Pause what is playing while it is shown, and resume it afterwards."
+        }
+      }
+    },
+    "expand_overlay": {
+      "name": "Expand overlay",
+      "description": "Expands an overlay to fullscreen.",
+      "fields": {
+        "overlay_id": {
+          "name": "Overlay",
+          "description": "The overlay to act on; the one on screen when empty."
+        }
+      }
+    },
+    "minimize_overlay": {
+      "name": "Minimize overlay",
+      "description": "Returns an expanded overlay to its corner.",
+      "fields": {
+        "overlay_id": {
+          "name": "Overlay",
+          "description": "The overlay to act on; the one on screen when empty."
+        }
+      }
+    },
+    "dismiss_overlay": {
+      "name": "Dismiss overlay",
+      "description": "Closes an overlay, or all of them.",
+      "fields": {
+        "overlay_id": {
+          "name": "Overlay",
+          "description": "The overlay to act on; the one on screen when empty."
+        },
+        "all": {
+          "name": "All",
+          "description": "Close every overlay, including those waiting."
+        }
+      }
+    },
+    "start_ambient": {
+      "name": "Start Ambient",
+      "description": "Starts the Ambient screensaver now.",
+      "fields": {
+        "reason": {
+          "name": "Reason",
+          "description": "Lower-case letters and underscores, for the record."
+        }
+      }
+    },
+    "stop_ambient": {
+      "name": "Stop Ambient",
+      "description": "Stops the Ambient screensaver."
+    },
+    "configure_ambient": {
+      "name": "Configure Ambient",
+      "description": "Changes Ambient's settings.",
+      "fields": {
+        "enabled": {
+          "name": "Start when idle",
+          "description": "Whether Ambient starts by itself when the television is idle."
+        },
+        "source": {
+          "name": "Source",
+          "description": "Where the pictures come from."
+        },
+        "collection": {
+          "name": "Collection",
+          "description": "The collection to show, by id."
+        },
+        "style": {
+          "name": "Style",
+          "description": "How pictures move and change."
+        },
+        "interval": {
+          "name": "Interval",
+          "description": "Seconds each picture is shown."
+        },
+        "show_clock": {
+          "name": "Show clock",
+          "description": "Show the time."
+        },
+        "show_date": {
+          "name": "Show date",
+          "description": "Show the date."
+        },
+        "show_music": {
+          "name": "Show music",
+          "description": "Show what music is playing."
+        },
+        "idle_timeout": {
+          "name": "Idle timeout",
+          "description": "Seconds of idleness before Ambient starts by itself."
+        },
+        "albums": {
+          "name": "Immich albums",
+          "description": "Up to 50 Immich album ids."
+        },
+        "people": {
+          "name": "Immich people",
+          "description": "Up to 20 Immich person ids."
+        },
+        "people_match": {
+          "name": "People match",
+          "description": "Show photos with any or all of the people."
+        },
+        "favorites": {
+          "name": "Favorites only",
+          "description": "Show only Immich favorites."
+        },
+        "tags": {
+          "name": "Immich tags",
+          "description": "Up to 20 Immich tag ids."
+        },
+        "taken_after": {
+          "name": "Taken after",
+          "description": "Only photos taken after this date."
+        },
+        "taken_before": {
+          "name": "Taken before",
+          "description": "Only photos taken before this date."
+        },
+        "media": {
+          "name": "Media",
+          "description": "Photos, videos or both."
+        },
+        "motion": {
+          "name": "Motion",
+          "description": "How much the pictures move."
+        },
+        "cache_limit_mb": {
+          "name": "Cache limit",
+          "description": "Disk space for cached pictures."
+        },
+        "paused_video_timeout": {
+          "name": "Paused video timeout",
+          "description": "Seconds a paused video may stay before Ambient may start."
+        },
+        "expose_photo_details": {
+          "name": "Expose photo details",
+          "description": "Report photo titles and places to Home Assistant."
+        },
+        "overscan": {
+          "name": "Overscan",
+          "description": "Margin for televisions that crop the picture edge."
+        }
+      }
+    },
+    "activate_assistant": {
+      "name": "Activate assistant",
+      "description": "Starts listening on the television, as if the wake word was said."
+    },
+    "launch_application": {
+      "name": "Launch application",
+      "description": "Opens or focuses one of the television's applications.",
+      "fields": {
+        "application": {
+          "name": "Application",
+          "description": "The application to open."
+        }
+      }
+    }
   }
 }
