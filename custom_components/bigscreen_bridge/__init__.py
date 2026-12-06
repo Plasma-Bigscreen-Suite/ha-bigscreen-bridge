@@ -1,8 +1,13 @@
 """Native Bigscreen Bridge integration."""
 
 from homeassistant.const import Platform
+from homeassistant.helpers import config_validation as cv
 
+from . import services
+from .const import DOMAIN
 from .coordinator import BridgeCoordinator
+
+CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 PLATFORMS = [
     Platform.MEDIA_PLAYER,
@@ -11,7 +16,16 @@ PLATFORMS = [
     Platform.SWITCH,
     Platform.LIGHT,
     Platform.SCENE,
+    Platform.BUTTON,
+    Platform.SELECT,
+    Platform.EVENT,
 ]
+
+
+async def async_setup(hass, config):
+    """The actions exist once, whatever number of televisions is set up."""
+    services.async_register(hass)
+    return True
 
 
 async def async_setup_entry(hass, entry):

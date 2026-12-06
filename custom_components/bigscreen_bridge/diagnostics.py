@@ -1,4 +1,7 @@
-"""Settings → Devices & services → Download diagnostics: the bridge's own report, never the token."""
+"""Settings → Devices & services → Download diagnostics: the bridge's own report, never the token.
+
+The options name the Home Assistant address and cameras the television may use; both are redacted.
+"""
 
 from homeassistant.components.diagnostics import async_redact_data
 
@@ -8,6 +11,7 @@ async def async_get_config_entry_diagnostics(hass, entry):
     await coordinator.refresh_diagnostics()
     return {
         "entry": async_redact_data(dict(entry.data), {"token"}),
+        "options": async_redact_data(dict(entry.options), {"television_url", "television_cameras"}),
         "state": coordinator.data,
         "bridge_diagnostics": coordinator.diagnostics,
     }

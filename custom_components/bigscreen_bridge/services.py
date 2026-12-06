@@ -1,0 +1,296 @@
+"""Actions for Glance overlays, Ambient, the assistant and the fixed applications.
+
+Registered once, in `async_setup`. Each action targets one or more Bigscreen devices (by device,
+entity or area; with no target and exactly one television, that one), is validated here with
+the bounds of the shared contract, and becomes one bridge command per television. Camera entities
+are turned into signed sources first (`camera_sources.py`).
+"""
+
+import aiohttp
+import voluptuous as vol
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
+from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import entity_registry as er
+
+from .camera_sources import fill_sources
+from .client import BridgeClientError
+from .const import DOMAIN
+
+TARGET = ("device_id", "entity_id", "area_id")
+PLAIN = r"[^\x00-\x1f\x7f]"
+
+
+def text(low, high):
+    return vol.All(cv.string, vol.Length(min=low, max=high), vol.Match(rf"^{PLAIN}*$"))
+
+
+def pattern(expression):
+    return vol.All(cv.string, vol.Match(rf"^{expression}$"))
+
+
+def number(low, high, integer=False):
+    """A number in range; never a boolean; a whole number when `integer`."""
+
+    def check(value):
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise vol.Invalid("expected a number")
+        if integer:
+            if isinstance(value, float) and not value.is_integer():
+                raise vol.Invalid("expected a whole number")
+            value = int(value)
+        if not low <= value <= high:
+            raise vol.Invalid(f"expected a value from {low} to {high}")
+        return value
+
+    return check
+
+
+def url(value):
+    value = cv.url(value)
+    if len(value) > 2048 or "@" in value.split("/")[2]:
+        raise vol.Invalid("expected an http(s) URL without credentials, at most 2048 characters")
+    return value
+
+
+TITLE = text(1, 200)
+ID = pattern(r"[A-Za-z0-9_.:-]{1,128}")
+CAMERA = vol.All(cv.entity_domain("camera"), pattern(r"camera\.[a-z0-9_]{1,255}"))
+TARGET_FIELDS = {
+    vol.Optional("device_id"): vol.All(cv.ensure_list, [cv.string]),
+    vol.Optional("entity_id"): cv.entity_ids,
+    vol.Optional("area_id"): vol.All(cv.ensure_list, [cv.string]),
+}
+SHOW_OPTIONS = {
+    vol.Optional("presentation"): vol.In(["passive", "interactive", "fullscreen"]),
+    vol.Optional("position"): vol.In(["top_right", "top_left", "bottom_right", "bottom_left", "center"]),
+    vol.Optional("width"): number(0.1, 1.0),
+    vol.Optional("aspect"): vol.In(["16:9", "4:3", "1:1", "auto"]),
+    vol.Optional("margin"): number(0, 400),
+    vol.Optional("radius"): number(0, 64),
+    vol.Optional("opacity"): number(0.2, 1.0),
+    vol.Optional("duration"): number(0, 3600),
+    vol.Optional("priority"): number(0, 100, integer=True),
+    vol.Optional("muted"): cv.boolean,
+    vol.Optional("pause_media"): cv.boolean,
+    vol.Optional("expandable"): cv.boolean,
+    vol.Optional("animation"): vol.In(["fade", "slide", "none"]),
+    vol.Optional("key"): pattern(r"[a-z0-9_.-]{1,64}"),
+}
+CONTENT = ("camera_entity", "image_url", "video_url", "notification", "sensor_items")
+SENSOR_ITEM = vol.Schema(
+    {
+        vol.Required("label"): text(1, 64),
+        vol.Required("value"): vol.Any(number(-1e308, 1e308), text(1, 64)),
+        vol.Optional("unit"): text(1, 16),
+    }
+)
+
+SENSOR_ITEMS = vol.All(cv.ensure_list, vol.Length(1, 8), [SENSOR_ITEM])
+
+
+def _one_content(data):
+    if sum(key in data for key in CONTENT) != 1:
+        raise vol.Invalid("give exactly one of " + ", ".join(CONTENT))
+    if "sensor_items" in data and "title" not in data:
+        raise vol.Invalid("sensor_items need a title")
+    return data
+
+
+SHOW = vol.All(
+    vol.Schema(
+        {
+            **TARGET_FIELDS,
+            vol.Exclusive("camera_entity", "content"): CAMERA,
+            vol.Exclusive("image_url", "content"): url,
+            vol.Exclusive("video_url", "content"): url,
+            vol.Exclusive("notification", "content"): vol.Schema(
+                {
+                    vol.Required("title"): TITLE,
+                    vol.Optional("message"): text(1, 500),
+                    vol.Optional("icon"): pattern(r"[A-Za-z0-9_.-]{1,128}"),
+                }
+            ),
+            vol.Exclusive("sensor_items", "content"): SENSOR_ITEMS,
+            vol.Optional("title"): TITLE,
+            vol.Optional("snapshot_interval"): number(1, 60),
+            **SHOW_OPTIONS,
+        }
+    ),
+    _one_content,
+)
+
+
+def _show(data):
+    title = {"title": data["title"]} if "title" in data else {}
+    if "camera_entity" in data:
+        content = {"type": "camera", "entity": data["camera_entity"], **title}
+        if "snapshot_interval" in data:
+            content["snapshot_interval"] = data["snapshot_interval"]
+    elif "image_url" in data or "video_url" in data:
+        kind = "image" if "image_url" in data else "video"
+        content = {"type": kind, "url": data[f"{kind}_url"], **title}
+    elif "notification" in data:
+        content = {"type": "notification", **data["notification"]}
+    else:
+        content = {"type": "sensor", "title": data["title"], "items": data["sensor_items"]}
+    options = {str(key): data[str(key)] for key in SHOW_OPTIONS if str(key) in data}
+    return {"content": content, **options}
+
+
+OPEN = vol.Schema(
+    {
+        **TARGET_FIELDS,
+        vol.Required("experience"): ID,
+        vol.Exclusive("camera_entity", "params"): CAMERA,
+        vol.Exclusive("camera_entities", "params"): vol.All(cv.ensure_list, vol.Length(2, 6), [CAMERA]),
+        vol.Exclusive("url", "params"): url,
+        vol.Optional("presentation"): vol.In(["passive", "interactive", "fullscreen"]),
+        vol.Optional("pause_media"): cv.boolean,
+    }
+)
+
+
+def _open(data):
+    arguments = {"experience": data["experience"]}
+    if "camera_entity" in data:
+        arguments["params"] = {"entity": data["camera_entity"]}
+    elif "camera_entities" in data:
+        arguments["params"] = {"cameras": [{"entity": entity} for entity in data["camera_entities"]]}
+    elif "url" in data:
+        arguments["params"] = {"url": data["url"]}
+    arguments.update({key: data[key] for key in ("presentation", "pause_media") if key in data})
+    return arguments
+
+
+IDS = vol.All(cv.ensure_list, [ID])
+CONFIGURE_FIELDS = {
+    vol.Optional("enabled"): cv.boolean,
+    vol.Optional("source"): vol.In(["scenic", "immich"]),
+    vol.Optional("collection"): ID,
+    vol.Optional("style"): vol.In(["kenburns", "pan", "crossfade", "still"]),
+    vol.Optional("interval"): number(5, 3600, integer=True),
+    vol.Optional("show_clock"): cv.boolean,
+    vol.Optional("show_date"): cv.boolean,
+    vol.Optional("show_music"): cv.boolean,
+    vol.Optional("idle_timeout"): number(30, 86400, integer=True),
+    vol.Optional("albums"): vol.All(IDS, vol.Length(max=50)),
+    vol.Optional("people"): vol.All(IDS, vol.Length(max=20)),
+    vol.Optional("people_match"): vol.In(["any", "all"]),
+    vol.Optional("favorites"): cv.boolean,
+    vol.Optional("tags"): vol.All(IDS, vol.Length(max=20)),
+    vol.Optional("taken_after"): vol.All(cv.date, lambda value: value.isoformat()),
+    vol.Optional("taken_before"): vol.All(cv.date, lambda value: value.isoformat()),
+    vol.Optional("media"): vol.In(["photos", "videos", "both"]),
+    vol.Optional("motion"): vol.In(["full", "reduced", "none"]),
+    vol.Optional("cache_limit_mb"): number(64, 65536, integer=True),
+    vol.Optional("paused_video_timeout"): number(0, 86400, integer=True),
+    vol.Optional("expose_photo_details"): cv.boolean,
+    vol.Optional("overscan"): number(0, 10),
+}
+CONFIGURE = vol.All(
+    vol.Schema({**TARGET_FIELDS, **CONFIGURE_FIELDS}),
+    cv.has_at_least_one_key(*(str(key) for key in CONFIGURE_FIELDS)),
+)
+
+
+def _passthrough(data):
+    return {key: value for key, value in data.items() if key not in TARGET}
+
+
+def _plain(**fields):
+    return vol.Schema({**TARGET_FIELDS, **{vol.Optional(key): check for key, check in fields.items()}})
+
+
+APPLICATIONS = ("couchside", "stremio", "flimmer", "vacuumtube")
+# action -> (bridge command, schema, data -> bridge arguments)
+ACTIONS = {
+    "show_overlay": ("glance_show", SHOW, _show),
+    "open_experience": ("glance_open", OPEN, _open),
+    "expand_overlay": ("glance_expand", _plain(overlay_id=ID), _passthrough),
+    "minimize_overlay": ("glance_minimize", _plain(overlay_id=ID), _passthrough),
+    "dismiss_overlay": ("glance_dismiss", _plain(overlay_id=ID, all=cv.boolean), _passthrough),
+    "start_ambient": ("ambient_start", _plain(reason=pattern(r"[a-z_]{1,32}")), _passthrough),
+    "stop_ambient": ("ambient_stop", _plain(), _passthrough),
+    "configure_ambient": ("ambient_configure", CONFIGURE, _passthrough),
+    "activate_assistant": ("assist_activate", _plain(), lambda data: {"source": "home_assistant"}),
+    "launch_application": (
+        "focus",
+        vol.Schema({**TARGET_FIELDS, vol.Required("application"): vol.In(APPLICATIONS)}),
+        lambda data: {"app": data["application"]},
+    ),
+}
+
+
+def loaded(hass):
+    """Coordinators of the televisions that are set up."""
+    return [
+        entry.runtime_data
+        for entry in hass.config_entries.async_entries(DOMAIN)
+        if getattr(entry, "runtime_data", None) is not None
+    ]
+
+
+def _targeted_devices(hass, data):
+    """The bridge device ids the call's target names."""
+    devices, entities = dr.async_get(hass), er.async_get(hass)
+    device_ids = set(data.get("device_id", []))
+    for entity_id in data.get("entity_id", []):
+        entry = entities.async_get(entity_id)
+        if entry and entry.device_id:
+            device_ids.add(entry.device_id)
+    for area_id in data.get("area_id", []):
+        device_ids |= {device.id for device in dr.async_entries_for_area(devices, area_id)}
+        device_ids |= {e.device_id for e in er.async_entries_for_area(entities, area_id) if e.device_id}
+    found = set()
+    for device_id in device_ids:
+        device = devices.async_get(device_id)
+        if device:
+            found |= {value for domain, value in device.identifiers if domain == DOMAIN}
+    return found
+
+
+def coordinators(hass, data):
+    """The televisions an action is for; ServiceValidationError when that is none or unclear."""
+    available = loaded(hass)
+    if not any(data.get(key) for key in TARGET):
+        if len(available) == 1:
+            return available
+    else:
+        wanted = _targeted_devices(hass, data)
+        chosen = [c for c in available if c.data and c.data.get("device_id") in wanted]
+        if chosen:
+            return chosen
+    raise ServiceValidationError(translation_domain=DOMAIN, translation_key="no_target")
+
+
+def failure(exc):
+    code = getattr(exc, "code", None) or "unavailable"
+    if code == "unsupported":
+        return HomeAssistantError(translation_domain=DOMAIN, translation_key="component_unavailable")
+    return HomeAssistantError(
+        translation_domain=DOMAIN, translation_key="command_failed", translation_placeholders={"code": code}
+    )
+
+
+def _handler(hass, command, build):
+    async def handle(call):
+        data = dict(call.data)
+        arguments = build(data)
+        for coordinator in coordinators(hass, data):
+            filled, cameras = await fill_sources(hass, coordinator.entry, command, arguments)
+            try:
+                await coordinator.client.command(command, **filled)
+            except (BridgeClientError, aiohttp.ClientError, TimeoutError) as exc:
+                raise failure(exc) from exc
+            # Signed URLs for these may be renewed when the television asks (glance_request).
+            coordinator.sent_cameras |= cameras
+
+    return handle
+
+
+def async_register(hass):
+    """Register every action once."""
+    for action, (command, schema, build) in ACTIONS.items():
+        if not hass.services.has_service(DOMAIN, action):
+            hass.services.async_register(DOMAIN, action, _handler(hass, command, build), schema=schema)

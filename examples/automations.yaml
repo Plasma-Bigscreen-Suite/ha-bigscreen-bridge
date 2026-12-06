@@ -1,0 +1,88 @@
+# Example automations for the Bigscreen Bridge integration.
+# Replace the entity ids with your own; each action targets the only TV when none is named.
+
+- alias: Doorbell on the TV
+  triggers:
+    - trigger: state
+      entity_id: binary_sensor.doorbell
+      to: "on"
+  actions:
+    - action: bigscreen_bridge.show_overlay
+      data:
+        camera_entity: camera.front_door
+        title: Front door
+        position: top_right
+        width: 0.3
+        duration: 30
+        priority: 80
+        key: doorbell
+
+- alias: Front door fullscreen, pausing what plays
+  triggers:
+    - trigger: state
+      entity_id: input_button.show_front_door
+  actions:
+    - action: bigscreen_bridge.open_experience
+      target:
+        device_id: living_room_tv_device_id
+      data:
+        experience: camera
+        camera_entity: camera.front_door
+        pause_media: true
+
+- alias: TV controls from a dashboard button
+  triggers:
+    - trigger: state
+      entity_id: input_button.tv_controls
+  actions:
+    - action: bigscreen_bridge.open_experience
+      data:
+        experience: tv-controls
+
+- alias: Washer done
+  triggers:
+    - trigger: state
+      entity_id: binary_sensor.washer_running
+      to: "off"
+  actions:
+    - action: bigscreen_bridge.show_overlay
+      data:
+        notification:
+          title: Washer
+          message: The laundry is done
+          icon: dialog-information
+        duration: 15
+
+- alias: Ambient in the evening
+  triggers:
+    - trigger: time
+      at: "19:00:00"
+  actions:
+    - action: bigscreen_bridge.configure_ambient
+      data:
+        source: scenic
+        style: kenburns
+        interval: 30
+        show_clock: true
+    - action: bigscreen_bridge.start_ambient
+      data:
+        reason: evening
+
+- alias: Ambient off at night
+  triggers:
+    - trigger: time
+      at: "23:30:00"
+  actions:
+    - action: bigscreen_bridge.stop_ambient
+
+- alias: Show the front door when asked
+  triggers:
+    - trigger: conversation
+      command: "show the front door on the TV"
+  actions:
+    - action: bigscreen_bridge.show_overlay
+      data:
+        camera_entity: camera.front_door
+        title: Front door
+        duration: 60
+    - set_conversation_response: "Showing the front door"

@@ -56,6 +56,134 @@ bridge's full report, without the token.
 New LedFx virtuals, scenes or HyperHDR instances appear after reloading the
 integration.
 
+## Glance, Ambient and Assist
+
+These need a bridge that reports `components` in its state (bigscreen-bridge with
+component support) and the components themselves on the TV: Glance (overlays and
+experiences), Ambient (the screensaver) and Assist (the voice assistant). They were
+tested with Home Assistant 2026.11.2 against the real bridge, with stand-in
+components on a private session bus; they have not yet run on a TV with the real
+components.
+
+### Actions
+
+Every action targets one or more Bigscreen TVs by device, entity or area. With no
+target and exactly one TV set up, that TV is used. Floors and labels are not
+accepted as targets.
+
+| Action | What it does |
+| --- | --- |
+| `bigscreen_bridge.show_overlay` | Shows a camera, image, video, notification or sensor values |
+| `bigscreen_bridge.open_experience` | Opens `camera`, `cameras`, `tv-controls`, `image`, `video` or `dashboard` |
+| `bigscreen_bridge.expand_overlay`, `minimize_overlay`, `dismiss_overlay` | Acts on the overlay on screen, or the one named |
+| `bigscreen_bridge.start_ambient`, `stop_ambient`, `configure_ambient` | Starts, stops or changes Ambient |
+| `bigscreen_bridge.activate_assistant` | Starts listening, as if the wake word was said |
+| `bigscreen_bridge.launch_application` | Opens Couchside, Stremio TV, Flimmer or VacuumTube |
+
+The fields, their limits and examples are shown in **Developer tools → Actions**. An
+action the TV cannot do now (the component is not running, or does not offer it)
+fails with a message saying so.
+
+```yaml
+action: bigscreen_bridge.show_overlay
+data:
+  camera_entity: camera.front_door
+  title: Front door
+  duration: 30
+  priority: 80
+  key: doorbell
+```
+
+### Cameras and the two options
+
+Glance holds no Home Assistant token. For a camera, Home Assistant sends the TV the
+camera's HLS stream when it has one, then a signed MJPEG stream and a signed
+snapshot, signed as Home Assistant's read-only content user. The links last for the
+overlay's duration plus a minute, at most an hour; Glance asks for new ones when they
+run out.
+
+Two options, under **Configure** on the integration:
+- **Home Assistant address for the television**: the address the TV uses to reach
+  Home Assistant, for example `http://homeassistant.local:8123`. Empty uses Home
+  Assistant's internal URL.
+- **Cameras the television may request**: cameras a program on the TV may show
+  without an automation having sent them first. Other requests from the TV are
+  refused.
+
+Glance only loads addresses whose origin is in its `trusted_origins` setting, so add
+the Home Assistant address above there, and the origin of any image, video or
+dashboard URL you send.
+
+### Entities
+
+Added to the TV device when its component first appears, and unavailable while it is
+not running:
+- **Glance:** **Glance overlay** (on while something is shown), **Glance experience**,
+  buttons **Expand overlay**, **Minimize overlay** and **Dismiss overlay**.
+- **Ambient:** **Ambient running**, switch **Ambient when idle**, selects **Ambient
+  source**, **Ambient collection** and **Ambient style**, buttons **Start Ambient**,
+  **Stop Ambient** and **Next Ambient picture**.
+- **Assist:** **Assistant** (idle, listening, processing and so on), switch **Wake
+  word**, select **Wake word mode**, button **Activate assistant**.
+- An event entity per component: **Glance**, **Ambient** and **Assistant**.
+
+### Events
+
+Each event from the TV is also fired on Home Assistant's event bus as
+`bigscreen_bridge_event`, with `bridge_id`, `type`, `at` and the event's fields:
+
+| `type` | Fields |
+| --- | --- |
+| `component_available`, `component_unavailable` | `component` |
+| `overlay_shown` | `overlay_id`, `key`, `content_type`, `presentation`, `priority` |
+| `overlay_expanded`, `overlay_minimized` | `overlay_id`, `presentation` |
+| `overlay_dismissed` | `overlay_id` |
+| `experience_opened`, `experience_closed` | `experience` |
+| `ambient_started` | `source`, `collection` |
+| `ambient_stopped` | none |
+| `assist_activated` | none |
+| `assist_completed` | `outcome`: `done`, `cancelled` or `error` |
+
+Events carry ids, types and numbers only, never titles, URLs or anything said.
+
+```yaml
+triggers:
+  - trigger: event
+    event_type: bigscreen_bridge_event
+    event_data:
+      type: overlay_dismissed
+```
+
+### Using the actions from Assist
+
+The integration adds no sentences of its own: Home Assistant reads custom sentences
+only from your configuration. Use a sentence trigger, or expose a script to Assist:
+
+```yaml
+automation:
+  - alias: Show the front door on the TV
+    triggers:
+      - trigger: conversation
+        command: "show the front door on the TV"
+    actions:
+      - action: bigscreen_bridge.open_experience
+        data:
+          experience: camera
+          camera_entity: camera.front_door
+      - set_conversation_response: "Showing the front door"
+
+script:
+  tv_controls:
+    alias: TV controls
+    sequence:
+      - action: bigscreen_bridge.open_experience
+        data:
+          experience: tv-controls
+```
+
+Expose `script.tv_controls` under **Settings → Voice assistants → Expose**. More
+examples are in [examples/automations.yaml](examples/automations.yaml).
+
 ## Install
 
 1. In HACS open the menu, choose **Custom repositories**, add
