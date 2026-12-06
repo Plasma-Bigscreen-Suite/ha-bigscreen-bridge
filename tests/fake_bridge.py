@@ -38,6 +38,8 @@ class FakeBridge:
         self.pair_requests = []
         self.connections = 0
         self.sockets = set()
+        self.idle = asyncio.Event()  # set while no socket is open
+        self.idle.set()
         self.host = "127.0.0.1"
         self.port = None
         self._runner = None
@@ -77,10 +79,9 @@ class FakeBridge:
         for ws in list(self.sockets):
             await ws.close()
 
-    async def until_disconnected(self, timeout=2):
-        async with asyncio.timeout(timeout):
-            while self.sockets:
-                await asyncio.sleep(0.01)
+    async def until_disconnected(self):
+        async with asyncio.timeout(2):
+            await self.idle.wait()
 
     async def _pair(self, request):
         self.pair_requests.append(await request.json())
@@ -99,6 +100,7 @@ class FakeBridge:
         await ws.prepare(request)
         self.connections += 1
         self.sockets.add(ws)
+        self.idle.clear()
         try:
             await ws.send_json(self.state if self.first_message is None else self.first_message)
             async for msg in ws:
@@ -123,5 +125,7 @@ class FakeBridge:
                     await ws.send_json({"type": "result", "id": request_id, "ok": True, "result": result})
         finally:
             self.sockets.discard(ws)
+            if not self.sockets:
+                self.idle.set()
             await ws.close()
         return ws

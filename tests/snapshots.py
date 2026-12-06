@@ -7,7 +7,12 @@ DEVICE_ID = "11111111-2222-3333-4444-555555555555"
 
 def app(app_id, **overrides):
     """One entry of `snapshot.apps`."""
-    names = {"couchside": "Couchside", "stremio": "Stremio TV", "flimmer": "Flimmer", "vacuumtube": "VacuumTube"}
+    names = {
+        "couchside": "Couchside",
+        "stremio": "Stremio TV",
+        "flimmer": "Flimmer",
+        "vacuumtube": "VacuumTube",
+    }
     entry = {
         "id": app_id,
         "name": names.get(app_id, app_id),
