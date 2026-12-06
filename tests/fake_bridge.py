@@ -59,8 +59,11 @@ class FakeBridge:
         self.port = site._server.sockets[0].getsockname()[1]
 
     async def stop(self):
-        await self.drop()
-        await self._runner.cleanup()
+        """Stop listening; a test may stop it early to play a television that is off."""
+        if self._runner:
+            await self.drop()
+            await self._runner.cleanup()
+            self._runner = None
 
     async def push(self, **changes):
         self.state.update(changes)
