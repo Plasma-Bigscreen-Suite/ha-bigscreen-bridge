@@ -1,9 +1,15 @@
 # CI on every push and pull request (shreyasajj/ci); every push to main that passes CI is
 # released as vX.Y.Z with bigscreen_bridge.zip attached, which HACS installs.
 #
-# The integration's tests live in the bridge repository, because they run it against the real
-# bridge; the `tests` job checks the bridge out inside the workspace and runs them here, with
-# coverage of custom_components. The required check is `report / CI passed`.
+# Three test levels, all through the shared python.yml, with coverage of custom_components:
+#   tests/unit         pure functions of the integration;
+#   tests/component    the integration in a real Home Assistant against a stand-in bridge;
+#   integration        the bridge repository's tests/integration, which run this integration
+#                      against the real bridge.
+# scripts/ci-install.sh installs per job: this repository's lock (requirements-test.txt, the Home
+# Assistant version pytest-homeassistant-custom-component pins) for unit and component; for
+# integration, a checkout of the bridge (a same-named branch, else main) and the bridge's lock.
+# The required check is `report / CI passed`.
 name: CI
 
 on:
@@ -20,9 +26,6 @@ concurrency:
 
 permissions: {}
 
-env:
-  BRIDGE_REPOSITORY: shreyasajj/bigscreen-bridge
-
 jobs:
   ci:
     permissions:
@@ -31,65 +34,16 @@ jobs:
     with:
       # Home Assistant releases from 2026.3 on need Python >= 3.14.2.
       python-version: "3.14"
+      install: sh scripts/ci-install.sh
       source: custom_components/bigscreen_bridge
+      unit: tests/unit
+      component: tests/component
+      # Set by scripts/ci-install.sh: the bridge checkout's integration tests.
+      integration: ${BRIDGE_TESTS:?set by scripts/ci-install.sh}
       ha-validate: true
 
-  tests:
-    name: Tests against the bridge
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    permissions:
-      contents: read
-    outputs:
-      test-levels: unit
-    env:
-      BIGSCREEN_INTEGRATION: ${{ github.workspace }}
-    steps:
-      - name: Check out
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Pick the bridge branch
-        id: pick
-        env:
-          WANTED: ${{ github.head_ref || github.ref_name }}
-        run: |
-          # A same-named bridge branch first, so a stacked pair tests together; then main.
-          url="https://github.com/$BRIDGE_REPOSITORY.git"
-          for ref in "$WANTED" main; do
-            if [ -n "$ref" ] && git ls-remote --exit-code --heads "$url" "$ref" >/dev/null; then
-              echo "ref=$ref" >> "$GITHUB_OUTPUT"
-              echo "Bridge branch: $ref"
-              break
-            fi
-          done
-      - name: Check out the bridge
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: ${{ env.BRIDGE_REPOSITORY }}
-          ref: ${{ steps.pick.outputs.ref }}
-          path: bridge
-          persist-credentials: false
-      - name: Set up
-        uses: shreyasajj/ci/actions/python-setup@latest
-        with:
-          python-version: "3.14"
-          # The bridge repository's lock file, compiled with hashes.
-          install: pip install -r requirements-test-ha.txt && pip install --no-deps -e .
-          working-directory: bridge
-      - name: Integration tests from the bridge repository
-        uses: shreyasajj/ci/actions/test-level@latest
-        with:
-          level: unit
-          working-directory: bridge
-          command: >-
-            grep -l custom_components tests/test_*.py | xargs python -m pytest
-            --junitxml="$CI_RESULTS_DIR/junit.xml"
-            --cov="$BIGSCREEN_INTEGRATION/custom_components/bigscreen_bridge" --cov-branch
-            --cov-report=xml:"$CI_COVERAGE_DIR/coverage.xml"
-
   report:
-    needs: [ci, tests]
+    needs: [ci]
     if: always()
     permissions:
       contents: read
@@ -97,8 +51,7 @@ jobs:
     uses: shreyasajj/ci/.github/workflows/report.yml@latest
     with:
       needs: ${{ toJSON(needs) }}
-      # Turn the 100% standard into a gate once the repository reaches it:
-      # gates: combined=100
+      gates: combined=100
 
   version:
     needs: report

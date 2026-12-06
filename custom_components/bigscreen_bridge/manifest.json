@@ -11,10 +11,10 @@
   "dependencies": [
     "http"
   ],
-  "documentation": "https://github.com/shreyasajj/ha-bigscreen-bridge",
+  "documentation": "https://github.com/Plasma-Bigscreen-Suite/ha-bigscreen-bridge",
   "integration_type": "device",
   "iot_class": "local_push",
-  "issue_tracker": "https://github.com/shreyasajj/ha-bigscreen-bridge/issues",
+  "issue_tracker": "https://github.com/Plasma-Bigscreen-Suite/ha-bigscreen-bridge/issues",
   "requirements": [],
   "version": "0.0.0",
   "zeroconf": [

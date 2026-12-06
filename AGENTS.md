@@ -3,16 +3,21 @@
 This repository is the home of the `bigscreen_bridge` custom integration and
 distributes it through HACS. The TV-side bridge service it talks to lives in the
 separate `bigscreen-bridge` repository
-(https://github.com/shreyasajj/bigscreen-bridge), checked out next to this one as
-`../dbus-ha-connection`.
+(https://github.com/Plasma-Bigscreen-Suite/bigscreen-bridge), checked out next to this one as
+`../bigscreen-bridge`.
 
 ## How to change the integration
 
 1. Edit `custom_components/bigscreen_bridge` here.
-2. Run the tests from the bridge checkout: `cd ../dbus-ha-connection && python3 -m
-   pytest`. They live there because they run this integration against the real
-   bridge code; `BIGSCREEN_INTEGRATION` points them at another checkout of this
-   repository.
+2. Run this repository's tests on Python 3.14 with `requirements-test.txt` installed:
+   `pytest tests/unit tests/component`. `tests/unit` calls functions with plain objects;
+   `tests/component` runs the integration in a real Home Assistant against the stand-in
+   bridge in `tests/fake_bridge.py`. The tests against the real bridge are the bridge
+   repository's `tests/integration`: `cd ../bigscreen-bridge && pytest tests/integration`
+   (`BIGSCREEN_INTEGRATION` points them at another checkout of this repository).
+   The lock is compiled with
+   `uv pip compile --python-version 3.14.2 --python-platform x86_64-manylinux_2_28
+   --generate-hashes --strip-extras -o requirements-test.txt requirements-test.in`.
 3. If the bridge protocol changes, update `docs/protocol.md` in the bridge
    repository and keep the integration working against bridges without the change.
 4. Do not bump `version` in `manifest.json` (it stays `0.0.0`) and do not tag: every
@@ -37,10 +42,14 @@ separate `bigscreen-bridge` repository
 
 ## Checks
 
-CI comes from https://github.com/shreyasajj/ci (`.github/workflows/ci.yml`): ruff,
-hassfest, HACS validation, and the integration's tests from the bridge repository
-(a same-named bridge branch when there is one, else `main`). The required check is
-`report / CI passed`.
+CI comes from https://github.com/shreyasajj/ci (`.github/workflows/ci.yml`): one call of the
+shared `python.yml` with ruff, hassfest, HACS validation and three test levels: `unit` and
+`component` from this repository, and `integration`, the bridge repository's
+`tests/integration`. `scripts/ci-install.sh` installs per job: `requirements-test.txt` for
+unit and component; for integration, a shallow checkout of the bridge (a same-named branch
+when there is one, else `main`) with the bridge's lock. Put a new test in the level it belongs
+to rather than adding a job. The required check is `report / CI passed`; it requires 100%
+combined line coverage of `custom_components/bigscreen_bridge` over the three levels.
 
 ## Shared CI rules
 
