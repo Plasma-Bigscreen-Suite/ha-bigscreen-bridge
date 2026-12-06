@@ -1,4 +1,11 @@
 {
+  "entity": {
+    "select": {
+      "glance_camera": {
+        "default": "mdi:cctv"
+      }
+    }
+  },
   "services": {
     "show_overlay": {
       "service": "mdi:picture-in-picture-top-right"

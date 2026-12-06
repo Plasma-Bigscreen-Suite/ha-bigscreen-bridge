@@ -17,10 +17,10 @@ DEVICE_ID = snapshots.DEVICE_ID
 
 
 class Failure:
-    """A reply `{"ok": false, "error": {"code", "message"}}`."""
+    """A reply `{"ok": false, "error": {"code", "message", ...extra}}`."""
 
-    def __init__(self, code, message="refused"):
-        self.code, self.message = code, message
+    def __init__(self, code, message="refused", **extra):
+        self.code, self.message, self.extra = code, message, extra
 
 
 class FakeBridge:
@@ -122,7 +122,7 @@ class FakeBridge:
                 if result is None:
                     continue  # never answered
                 if isinstance(result, Failure):
-                    reply = {"code": result.code, "message": result.message}
+                    reply = {"code": result.code, "message": result.message, **result.extra}
                     await ws.send_json({"type": "result", "id": request_id, "ok": False, "error": reply})
                 else:
                     await ws.send_json({"type": "result", "id": request_id, "ok": True, "result": result})

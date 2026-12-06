@@ -50,7 +50,7 @@
         },
         "data_description": {
           "television_url": "The address and port the television uses to reach Home Assistant. Empty uses Home Assistant's internal URL.",
-          "television_cameras": "Cameras a program on the television may show without an automation sending them first."
+          "television_cameras": "Cameras the Camera on screen select offers (empty: every camera), and that a program on the television may show without an automation sending them first."
         }
       }
     },
@@ -162,6 +162,12 @@
           "home_assistant": "Home Assistant",
           "off": "Off"
         }
+      },
+      "glance_camera": {
+        "name": "Camera on screen",
+        "state": {
+          "none": "None"
+        }
       }
     },
     "sensor": {
@@ -205,6 +211,9 @@
     },
     "command_failed": {
       "message": "The television refused the action ({code})"
+    },
+    "untrusted_origin": {
+      "message": "The television does not trust {origin} yet. On the television open Glance Settings → Sources and allow it."
     }
   },
   "services": {

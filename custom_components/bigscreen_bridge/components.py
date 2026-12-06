@@ -4,6 +4,8 @@ A component is present while the bridge's snapshot has its key in `components`. 
 component that appears later are added then, once; while it is away they are unavailable.
 """
 
+import re
+
 import aiohttp
 from homeassistant.components.binary_sensor import BinarySensorEntity
 from homeassistant.components.button import ButtonEntity
@@ -15,6 +17,7 @@ from homeassistant.components.switch import SwitchEntity
 from .client import BridgeClientError
 from .entity import BridgeEntity
 from .services import failure
+from .services import send as send_command
 
 NAMES = ("glance", "ambient", "assist")
 AVAILABILITY = ("component_available", "component_unavailable")
@@ -30,6 +33,9 @@ EVENTS = {
     "ambient": ("ambient_started", "ambient_stopped"),
     "assist": ("assist_activated", "assist_completed"),
 }
+CAMERA_KEY = "camera_on_screen"  # the Glance overlay key of a camera chosen in the select
+NO_CAMERA = "none"
+CAMERA_ENTITY = re.compile(r"camera\.[a-z0-9_]{1,255}")
 ASSIST_STATES = ["idle", "wake", "listening", "processing", "responding", "executing", "error"]
 WAKE_WORD_MODES = ["local", "home_assistant", "off"]
 
@@ -46,8 +52,11 @@ def async_add_when_present(entry, coordinator, async_add_entities, build):
         entities = []
         for name in NAMES:
             if name in present(coordinator) and name not in added:
-                added.add(name)
-                entities += build(coordinator, name)
+                built = build(coordinator, name)
+                # A component without entities here now may report a feature later (Glance's camera).
+                if built:
+                    added.add(name)
+                    entities += built
         if entities:
             async_add_entities(entities)
 
@@ -115,6 +124,95 @@ class ComponentSelect(ComponentEntity, SelectEntity):
 
     async def async_select_option(self, option):
         await self.send(*self._write(option))
+
+
+def shows_cameras(state):
+    """Glance reports `show` and the `camera` experience, so it can show a camera entity."""
+    capabilities, experiences = state.get("capabilities"), state.get("experiences")
+    return (
+        isinstance(capabilities, list)
+        and "show" in capabilities
+        and isinstance(experiences, list)
+        and any(isinstance(item, dict) and item.get("id") == "camera" for item in experiences)
+    )
+
+
+class CameraSelect(ComponentEntity, SelectEntity):
+    """Camera on screen: a camera shows with the television's defaults, None closes it.
+
+    The options are friendly names; the entity ids behind them are in the `cameras` attribute and
+    stay the same when a camera is renamed. The current option is what Glance shows: the camera it
+    names in `active.camera`, or, from an older Glance that does not, the camera this select sent
+    while its overlay is up.
+    """
+
+    def __init__(self, coordinator, component):
+        super().__init__(coordinator, component, "glance_camera")
+        self._sent = None  # the camera this select showed last
+
+    def _offered(self):
+        """Entity id -> option: `television_cameras`, else every camera; plus the one on screen."""
+        hass = self.coordinator.hass
+        ids = list(self.coordinator.entry.options.get("television_cameras") or [])
+        ids = ids or sorted(state.entity_id for state in hass.states.async_all("camera"))
+        shown = self._shown()
+        if shown and shown not in ids:
+            ids.append(shown)
+        names = {}
+        for entity_id in ids:
+            state = hass.states.get(entity_id)
+            names[entity_id] = state.name if state else entity_id
+        taken = [name.casefold() for name in names.values()]
+        # Two cameras with one name, or one called "None", are told apart by their entity id.
+        return {
+            entity_id: f"{name} ({entity_id})"
+            if taken.count(name.casefold()) > 1 or name.casefold() == NO_CAMERA
+            else name
+            for entity_id, name in names.items()
+        }
+
+    def _shown(self):
+        active = self.component_state.get("active")
+        if not isinstance(active, dict) or active.get("content_type") != "camera":
+            return None
+        if "camera" in active:
+            camera = active["camera"]
+            return camera if isinstance(camera, str) and CAMERA_ENTITY.fullmatch(camera) else None
+        return self._sent if active.get("key") == CAMERA_KEY else None
+
+    @property
+    def options(self):
+        return [NO_CAMERA, *self._offered().values()]
+
+    @property
+    def current_option(self):
+        shown = self._shown()
+        return self._offered()[shown] if shown else NO_CAMERA
+
+    @property
+    def extra_state_attributes(self):
+        return {"cameras": {option: entity_id for entity_id, option in self._offered().items()}}
+
+    async def async_select_option(self, option):
+        try:
+            if option == NO_CAMERA:
+                if self._shown():
+                    await self.send(
+                        "glance_dismiss", {"overlay_id": self.component_state["active"]["overlay_id"]}
+                    )
+                return
+            entity_id = {name: entity_id for entity_id, name in self._offered().items()}[option]
+            content = {"type": "camera", "entity": entity_id}
+            await send_command(
+                self.coordinator.hass,
+                self.coordinator,
+                "glance_show",
+                {"content": content, "key": CAMERA_KEY},
+            )
+            self._sent = entity_id
+        finally:
+            # A refused camera goes back to what is really shown, usually None.
+            self.async_write_ha_state()
 
 
 class ComponentButton(ComponentEntity, ButtonEntity):
@@ -204,6 +302,9 @@ def switches(coordinator, name):
 
 
 def selects(coordinator, name):
+    if name == "glance":
+        state = ((coordinator.data or {}).get("components") or {}).get("glance") or {}
+        return [CameraSelect(coordinator, name)] if shows_cameras(state) else []
     if name == "ambient":
         configure = lambda field: lambda option: ("ambient_configure", {field: option})  # noqa: E731
         ids = lambda s: [c for c in s.get("collections") or [] if isinstance(c, dict) and "id" in c]  # noqa: E731
@@ -245,7 +346,6 @@ def selects(coordinator, name):
                 _wake_word_mode,
             )
         ]
-    return []
 
 
 def buttons(coordinator, name):
