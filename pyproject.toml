@@ -1,0 +1,7 @@
+# pytest settings for this repository's own tests (tests/unit, tests/component). The tests
+# that run the integration against the real bridge live in the bridge repository.
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+pythonpath = ["."]

@@ -1,0 +1,118 @@
+"""Realistic bridge data, shaped like what bigscreen-bridge sends (protocol 1)."""
+
+import copy
+
+DEVICE_ID = "11111111-2222-3333-4444-555555555555"
+
+
+def app(app_id, **overrides):
+    """One entry of `snapshot.apps`."""
+    names = {"couchside": "Couchside", "stremio": "Stremio TV", "flimmer": "Flimmer", "vacuumtube": "VacuumTube"}
+    entry = {
+        "id": app_id,
+        "name": names.get(app_id, app_id),
+        "installed": True,
+        "running": False,
+        "hook_installed": True,
+        "control_available": False,
+        "capabilities": ["focus"],
+        "content_types": [],
+        "state": "off",
+        "media": {},
+    }
+    entry.update(overrides)
+    return entry
+
+
+def snapshot(**overrides):
+    """A `state` frame of a television with the four applications installed and nothing playing."""
+    state = {
+        "type": "state",
+        "protocol": 1,
+        "device_id": DEVICE_ID,
+        "name": "Living room TV",
+        "active_app": None,
+        "available": True,
+        "apps": [app(i) for i in ("couchside", "stremio", "flimmer", "vacuumtube")],
+        "audio": {"available": True, "volume": 0.4, "muted": False, "capabilities": ["set_volume", "mute"]},
+        "power": {"display": {"display_on": True}, "capabilities": ["screen_on", "screen_off"]},
+        "now_playing": None,
+    }
+    state.update(copy.deepcopy(overrides))
+    return state
+
+
+LIGHTS = {
+    "ledfx": {
+        "available": True,
+        "reason": None,
+        "service": "active",
+        "version": "2.1.9",
+        "paused": False,
+        "virtuals": [
+            {
+                "id": "tv-backlight",
+                "name": "TV backlight",
+                "active": True,
+                "effect": "pitchSpectrum",
+                "effect_name": "Pitch Spectrum",
+                "brightness": 0.8,
+                "color": None,
+            },
+            {
+                "id": "desk",
+                "name": "Desk",
+                "active": False,
+                "effect": "singleColor",
+                "effect_name": "Single Color",
+                "brightness": 1.0,
+                "color": "#ff8000",
+            },
+        ],
+        "devices": {"total": 7, "online": 6, "offline": ["right-controller"]},
+        "scenes": [{"id": "blade-scene", "name": "Blade Scene", "active": False}],
+        "effects": [
+            {"type": "fire", "name": "Fire"},
+            {"type": "pitchSpectrum", "name": "Pitch Spectrum"},
+            {"type": "singleColor", "name": "Single Color"},
+        ],
+    },
+    "hyperhdr": {
+        "available": True,
+        "reason": None,
+        "service": "active",
+        "output": False,
+        "grabber": "V4L2:USB capture",
+        "last_error": "VIDIOC_QBUF error",
+        "effects": ["Candle", "Rainbow swirl"],
+        "instances": [
+            {"id": 0, "name": "Tv backlight", "running": True},
+            {"id": 1, "name": "Right wall", "running": False},
+        ],
+    },
+}
+
+SENDSPIN = {
+    "status": "connected",
+    "auto_pause": True,
+    "music_assistant_connected": True,
+    "stream_active": False,
+    "port": 8928,
+    "listening": True,
+    "server_address": "192.0.2.10:8927",
+    "server_name": "Music Assistant",
+    "player_id": "local-ma-player",
+    "pairing_code": None,
+    "pairing_error": None,
+    "supervisor": {"state": "running", "exit_code": None},
+    "last_log": "connected",
+}
+
+DIAGNOSTICS = {
+    "service": {"version": "0.4.0", "started_at": "2026-12-05T09:00:00+00:00", "health": "ok"},
+    "websocket": {"clients": 1},
+    "discovery": {"enabled": True, "announced": True},
+    "mqtt": {"configured": False},
+    "kwin": {"windows": 2},
+    "warnings": [{"message": "w", "at": "2026-12-05T10:00:00+00:00"}],
+}
