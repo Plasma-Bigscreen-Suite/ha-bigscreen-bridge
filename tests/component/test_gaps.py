@@ -1,50 +1,17 @@
 """Paths the bridge repository's tests against the real bridge do not reach."""
 
-import copy
 from unittest.mock import AsyncMock
 
 import pytest
 from homeassistant.const import STATE_UNAVAILABLE
 from homeassistant.exceptions import HomeAssistantError
-from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
 from custom_components.bigscreen_bridge.client import BridgeAuthError
-from custom_components.bigscreen_bridge.const import DOMAIN
 from custom_components.bigscreen_bridge.media_player import music_assistant_entity_id
 
-from ..fake_bridge import DEVICE_ID
 from ..snapshots import LIGHTS, app, snapshot
-from . import push
-
-
-def entity_id(hass, domain, key):
-    found = er.async_get(hass).async_get_entity_id(domain, DOMAIN, f"{DEVICE_ID}_{key}")
-    assert found, key
-    return found
-
-
-async def setup(hass, entry):
-    assert await hass.config_entries.async_setup(entry.entry_id)
-    await hass.async_block_till_done()
-
-
-async def unload(hass, entry):
-    assert await hass.config_entries.async_unload(entry.entry_id)
-    await hass.async_block_till_done()
-
-
-def lights(**changes):
-    """LIGHTS with `section.key` values replaced, e.g. lights(**{"hyperhdr.available": False})."""
-    state = copy.deepcopy(LIGHTS)
-    for path, value in changes.items():
-        section, key = path.split(".")
-        state[section][key] = value
-    return state
-
-
-def music_assistant(hass, player_id="local-ma-player"):
-    return er.async_get(hass).async_get_or_create("media_player", "music_assistant", player_id).entity_id
+from . import entity_id, lights, music_assistant, push, setup, unload
 
 
 async def test_hyperhdr_output_is_unavailable_while_hyperhdr_is_down(hass, fake_bridge, entry):
