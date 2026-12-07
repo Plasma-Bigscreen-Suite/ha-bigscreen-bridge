@@ -230,7 +230,7 @@ configure_ambient:
       example: "kenburns"
       selector:
         select:
-          options: ["kenburns", "pan", "crossfade", "still"]
+          options: ["kenburns", "pan", "crossfade", "still", "panorama"]
     interval:
       example: 30
       selector:
@@ -331,10 +331,68 @@ configure_ambient:
         number:
           min: 0
           max: 10
-          step: 0.5
+          step: 1
           mode: "box"
           unit_of_measurement: "%"
+    min_resolution:
+      example: "hd"
+      selector:
+        select:
+          options: ["any", "hd", "4k", "screen"]
+          translation_key: "min_resolution"
+    picture_shape:
+      example: "panorama"
+      selector:
+        select:
+          options: ["any", "panorama"]
+          translation_key: "picture_shape"
+    burn_in_protection:
+      example: "standard"
+      selector:
+        select:
+          options: ["off", "standard", "strong"]
+          translation_key: "burn_in_protection"
+    clock_position:
+      example: "moving"
+      selector:
+        select:
+          options: ["moving", "top_left", "top", "top_right", "right", "bottom_right", "bottom", "bottom_left", "left"]
+          translation_key: "clock_position"
+    text_color:
+      example: "shifting"
+      selector:
+        select:
+          options: ["white", "shifting", "dim"]
+          translation_key: "text_color"
+    relocate_minutes:
+      example: 5
+      selector:
+        number:
+          min: 1
+          max: 60
+          step: 1
+          mode: "box"
+          unit_of_measurement: "min"
 activate_assistant:
+  target:
+    entity:
+      integration: "bigscreen_bridge"
+  fields:
+    mode:
+      example: "hold"
+      selector:
+        select:
+          options: ["listen", "hold"]
+          translation_key: "assist_mode"
+toggle_assistant:
+  target:
+    entity:
+      integration: "bigscreen_bridge"
+finish_assistant:
+  target:
+    entity:
+      integration: "bigscreen_bridge"
+cancel_assistant:
   target:
     entity:
       integration: "bigscreen_bridge"

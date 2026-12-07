@@ -10,11 +10,14 @@ import aiohttp
 from homeassistant.components.binary_sensor import BinarySensorEntity
 from homeassistant.components.button import ButtonEntity
 from homeassistant.components.event import EventEntity
+from homeassistant.components.number import NumberEntity, NumberMode
 from homeassistant.components.select import SelectEntity
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity
 from homeassistant.components.switch import SwitchEntity
+from homeassistant.const import EntityCategory, UnitOfTime
 
 from .client import BridgeClientError
+from .const import AMBIENT_CHOICES
 from .entity import BridgeEntity
 from .services import failure
 from .services import send as send_command
@@ -38,6 +41,17 @@ NO_CAMERA = "none"
 CAMERA_ENTITY = re.compile(r"camera\.[a-z0-9_]{1,255}")
 ASSIST_STATES = ["idle", "wake", "listening", "processing", "responding", "executing", "error"]
 WAKE_WORD_MODES = ["local", "home_assistant", "off"]
+# Selects for Ambient settings it reports in its state, beyond source, collection and style:
+# setting -> shown by default. Ambient 0.5 added these; with an older Ambient, which does not
+# report them, they are unavailable. A setting Ambient adds later is one line here (with its
+# values in const.AMBIENT_CHOICES and its names in strings.json).
+AMBIENT_SELECTS = {
+    "min_resolution": True,
+    "picture_shape": True,
+    "burn_in_protection": True,
+    "clock_position": False,  # burn_in_protection sets it; for fine tuning only
+    "text_color": False,
+}
 
 
 def present(coordinator):
@@ -65,10 +79,15 @@ def async_add_when_present(entry, coordinator, async_add_entities, build):
 
 
 class ComponentEntity(BridgeEntity):
-    def __init__(self, coordinator, component, key):
+    """`needs(state)`: whether this version of the component has what the entity uses."""
+
+    def __init__(self, coordinator, component, key, needs=None, category=None, enabled=True):
         super().__init__(coordinator, key, None)
         self.component = component
         self._attr_translation_key = key
+        self._needs = needs
+        self._attr_entity_category = category
+        self._attr_entity_registry_enabled_default = enabled
 
     @property
     def component_state(self):
@@ -76,7 +95,11 @@ class ComponentEntity(BridgeEntity):
 
     @property
     def available(self):
-        return super().available and self.component in present(self.coordinator)
+        return (
+            super().available
+            and self.component in present(self.coordinator)
+            and (self._needs is None or bool(self._needs(self.component_state)))
+        )
 
     async def send(self, command, arguments=None):
         try:
@@ -106,8 +129,8 @@ class ComponentSwitch(ComponentEntity, SwitchEntity):
 class ComponentSelect(ComponentEntity, SelectEntity):
     """`choices(state)` lists the options, `read(state)` is the current one, `write(option)` sets it."""
 
-    def __init__(self, coordinator, component, key, choices, read, write, attributes=None):
-        super().__init__(coordinator, component, key)
+    def __init__(self, coordinator, component, key, choices, read, write, attributes=None, **options):
+        super().__init__(coordinator, component, key, **options)
         self._choices, self._read, self._write, self._attributes = choices, read, write, attributes
 
     @property
@@ -215,9 +238,30 @@ class CameraSelect(ComponentEntity, SelectEntity):
             self.async_write_ha_state()
 
 
+class ComponentNumber(ComponentEntity, NumberEntity):
+    """A whole-number setting `field` of the component, set with `command`."""
+
+    _attr_mode = NumberMode.BOX
+    _attr_native_step = 1
+
+    def __init__(self, coordinator, component, key, command, field, low, high, unit, **options):
+        super().__init__(coordinator, component, key, **options)
+        self._command, self._field = command, field
+        self._attr_native_min_value, self._attr_native_max_value = low, high
+        self._attr_native_unit_of_measurement = unit
+
+    @property
+    def native_value(self):
+        value = self.component_state.get(self._field)
+        return value if type(value) in (int, float) else None
+
+    async def async_set_native_value(self, value):
+        await self.send(self._command, {self._field: round(value)})
+
+
 class ComponentButton(ComponentEntity, ButtonEntity):
-    def __init__(self, coordinator, component, key, arguments=None):
-        super().__init__(coordinator, component, key)
+    def __init__(self, coordinator, component, key, arguments=None, **options):
+        super().__init__(coordinator, component, key, **options)
         self._arguments = arguments
 
     async def async_press(self):
@@ -231,9 +275,9 @@ class ComponentActive(ComponentEntity, BinarySensorEntity):
 
 
 class ComponentSensor(ComponentEntity, SensorEntity):
-    def __init__(self, coordinator, component, key, read, options=None):
-        super().__init__(coordinator, component, key)
-        self._read = read
+    def __init__(self, coordinator, component, key, read, options=None, attributes=None, **settings):
+        super().__init__(coordinator, component, key, **settings)
+        self._read, self._attributes = read, attributes
         if options:
             self._attr_device_class = SensorDeviceClass.ENUM
             self._attr_options = options
@@ -241,6 +285,10 @@ class ComponentSensor(ComponentEntity, SensorEntity):
     @property
     def native_value(self):
         return self._read(self.component_state)
+
+    @property
+    def extra_state_attributes(self):
+        return self._attributes(self.component_state) if self._attributes else None
 
 
 class ComponentEvents(ComponentEntity, EventEntity):
@@ -313,7 +361,7 @@ def selects(coordinator, name):
                 coordinator,
                 name,
                 "ambient_source",
-                lambda s: ["scenic", "immich"],
+                lambda s: list(AMBIENT_CHOICES["source"]),
                 lambda s: s.get("source"),
                 configure("source"),
             ),
@@ -330,9 +378,23 @@ def selects(coordinator, name):
                 coordinator,
                 name,
                 "ambient_style",
-                lambda s: ["kenburns", "pan", "crossfade", "still"],
+                _styles,
                 lambda s: s.get("style"),
                 configure("style"),
+            ),
+            *(
+                ComponentSelect(
+                    coordinator,
+                    name,
+                    f"ambient_{field}",
+                    lambda s, field=field: list(AMBIENT_CHOICES[field]),
+                    lambda s, field=field: s.get(field),
+                    configure(field),
+                    needs=lambda s, field=field: field in s,
+                    category=EntityCategory.CONFIG,
+                    enabled=enabled,
+                )
+                for field, enabled in AMBIENT_SELECTS.items()
             ),
         ]
     if name == "assist":
@@ -348,18 +410,67 @@ def selects(coordinator, name):
         ]
 
 
+def _styles(state):
+    """Ambient's styles; `panorama` only from an Ambient that has it, which also reports `picture_shape`."""
+    return [s for s in AMBIENT_CHOICES["style"] if s != "panorama" or "picture_shape" in state]
+
+
+def push_to_talk(state):
+    """Assist 0.5 or later: it lists `finish`, and has `toggle` and `activate` with a `mode`."""
+    capabilities = state.get("capabilities")
+    return isinstance(capabilities, list) and "finish" in capabilities
+
+
 def buttons(coordinator, name):
     keys = {
         "glance": ("glance_expand", "glance_minimize", "glance_dismiss"),
         "ambient": ("ambient_start", "ambient_stop", "ambient_next"),
-        "assist": ("assist_activate",),
+        "assist": ("assist_activate", "assist_cancel"),
     }[name]
-    return [
+    found = [
         ComponentButton(
             coordinator, name, key, {"source": "home_assistant"} if key == "assist_activate" else None
         )
         for key in keys
     ]
+    if name == "assist":
+        # One button that starts a turn or stops it, for a physical switch; hidden by default.
+        found.append(
+            ComponentButton(
+                coordinator,
+                name,
+                "assist_toggle",
+                {"source": "home_assistant"},
+                needs=push_to_talk,
+                enabled=False,
+            )
+        )
+    return found
+
+
+def numbers(coordinator, name):
+    if name != "ambient":
+        return []
+    return [
+        ComponentNumber(
+            coordinator,
+            name,
+            "ambient_relocate_minutes",
+            "ambient_configure",
+            "relocate_minutes",
+            1,
+            60,
+            UnitOfTime.MINUTES,
+            needs=lambda s: "relocate_minutes" in s,
+            category=EntityCategory.CONFIG,
+            enabled=False,  # burn_in_protection sets it; for fine tuning only
+        )
+    ]
+
+
+def _pictures(state):
+    pictures = state.get("pictures")
+    return pictures if isinstance(pictures, dict) else {}
 
 
 def binary_sensors(coordinator, name):
@@ -370,10 +481,34 @@ def binary_sensors(coordinator, name):
 
 def sensors(coordinator, name):
     if name == "assist":
-        return [ComponentSensor(coordinator, name, "assist_state", lambda s: s.get("state"), ASSIST_STATES)]
-    if name == "glance":
-        return [ComponentSensor(coordinator, name, "glance_experience", lambda s: s.get("experience"))]
-    return []
+        return [
+            ComponentSensor(
+                coordinator,
+                name,
+                "assist_state",
+                lambda s: s.get("state"),
+                ASSIST_STATES,
+                # How the turn listens (`listen` or `hold`), from Assist 0.5; None between turns.
+                attributes=lambda s: {"mode": s.get("mode")},
+            )
+        ]
+    if name == "ambient":
+        return [
+            ComponentSensor(
+                coordinator,
+                name,
+                "ambient_pictures",
+                lambda s: _pictures(s).get("eligible"),
+                attributes=lambda s: {
+                    key: _pictures(s).get(key)
+                    for key in ("total", "too_small", "unknown_size", "not_panorama", "showing_all")
+                },
+                needs=lambda s: bool(_pictures(s)),
+                category=EntityCategory.DIAGNOSTIC,
+                enabled=False,
+            )
+        ]
+    return [ComponentSensor(coordinator, name, "glance_experience", lambda s: s.get("experience"))]
 
 
 def events(coordinator, name):
