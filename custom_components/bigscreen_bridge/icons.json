@@ -15,6 +15,9 @@
       },
       "ambient_text_color": {
         "default": "mdi:format-color-text"
+      },
+      "ambient_picture_shape": {
+        "default": "mdi:panorama-variant-outline"
       }
     },
     "number": {

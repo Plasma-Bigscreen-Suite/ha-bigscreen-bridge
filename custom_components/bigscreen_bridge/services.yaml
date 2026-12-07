@@ -230,7 +230,7 @@ configure_ambient:
       example: "kenburns"
       selector:
         select:
-          options: ["kenburns", "pan", "crossfade", "still"]
+          options: ["kenburns", "pan", "crossfade", "still", "panorama"]
     interval:
       example: 30
       selector:
@@ -340,6 +340,12 @@ configure_ambient:
         select:
           options: ["any", "hd", "4k", "screen"]
           translation_key: "min_resolution"
+    picture_shape:
+      example: "panorama"
+      selector:
+        select:
+          options: ["any", "panorama"]
+          translation_key: "picture_shape"
     burn_in_protection:
       example: "standard"
       selector:

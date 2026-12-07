@@ -47,6 +47,7 @@ WAKE_WORD_MODES = ["local", "home_assistant", "off"]
 # values in const.AMBIENT_CHOICES and its names in strings.json).
 AMBIENT_SELECTS = {
     "min_resolution": True,
+    "picture_shape": True,
     "burn_in_protection": True,
     "clock_position": False,  # burn_in_protection sets it; for fine tuning only
     "text_color": False,
@@ -377,7 +378,7 @@ def selects(coordinator, name):
                 coordinator,
                 name,
                 "ambient_style",
-                lambda s: list(AMBIENT_CHOICES["style"]),
+                _styles,
                 lambda s: s.get("style"),
                 configure("style"),
             ),
@@ -407,6 +408,11 @@ def selects(coordinator, name):
                 _wake_word_mode,
             )
         ]
+
+
+def _styles(state):
+    """Ambient's styles; `panorama` only from an Ambient that has it, which also reports `picture_shape`."""
+    return [s for s in AMBIENT_CHOICES["style"] if s != "panorama" or "picture_shape" in state]
 
 
 def push_to_talk(state):
@@ -495,7 +501,7 @@ def sensors(coordinator, name):
                 lambda s: _pictures(s).get("eligible"),
                 attributes=lambda s: {
                     key: _pictures(s).get(key)
-                    for key in ("total", "too_small", "unknown_size", "showing_all")
+                    for key in ("total", "too_small", "unknown_size", "not_panorama", "showing_all")
                 },
                 needs=lambda s: bool(_pictures(s)),
                 category=EntityCategory.DIAGNOSTIC,

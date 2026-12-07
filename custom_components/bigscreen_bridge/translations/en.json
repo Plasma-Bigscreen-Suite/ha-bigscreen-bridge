@@ -158,7 +158,8 @@
           "kenburns": "Ken Burns",
           "pan": "Pan",
           "crossfade": "Crossfade",
-          "still": "Still"
+          "still": "Still",
+          "panorama": "Pan panoramas only"
         }
       },
       "assist_wake_word_mode": {
@@ -213,6 +214,13 @@
           "shifting": "Shifting",
           "dim": "Dim"
         }
+      },
+      "ambient_picture_shape": {
+        "name": "Ambient pictures to show",
+        "state": {
+          "any": "All",
+          "panorama": "Panoramas only"
+        }
       }
     },
     "sensor": {
@@ -254,6 +262,9 @@
           },
           "showing_all": {
             "name": "Showing all"
+          },
+          "not_panorama": {
+            "name": "Not panoramas"
           }
         }
       }
@@ -487,7 +498,7 @@
         },
         "style": {
           "name": "Style",
-          "description": "How pictures move and change."
+          "description": "How pictures move and change; Pan panoramas only needs the Ambient release after 0.5.0."
         },
         "interval": {
           "name": "Interval",
@@ -580,6 +591,10 @@
         "relocate_minutes": {
           "name": "Move clock every",
           "description": "The clock and credits move at least this often, in minutes."
+        },
+        "picture_shape": {
+          "name": "Pictures to show",
+          "description": "All pictures, or panoramas only (the Ambient release after 0.5.0)."
         }
       }
     },
@@ -656,6 +671,12 @@
       "options": {
         "listen": "Until you stop speaking",
         "hold": "Until Finish assistant"
+      }
+    },
+    "picture_shape": {
+      "options": {
+        "any": "All",
+        "panorama": "Panoramas only"
       }
     }
   }

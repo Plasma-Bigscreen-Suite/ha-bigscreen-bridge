@@ -191,12 +191,14 @@ not running:
 - **Ambient:** **Ambient running**, switch **Ambient when idle**, selects **Ambient
   source**, **Ambient collection** and **Ambient style**, buttons **Start Ambient**,
   **Stop Ambient** and **Next Ambient picture**. Under Configuration (Ambient 0.5 or
-  later): selects **Ambient picture quality** and **Ambient burn-in protection**, and,
+  later): selects **Ambient picture quality**, **Ambient pictures to show** (all, or
+panoramas only; the Ambient release after 0.5.0) and **Ambient burn-in protection**, and,
   disabled until you enable them, **Ambient clock position**, **Ambient text colour** and
   the number **Ambient move clock every** (1 to 60 minutes; the protection level sets all
   three). Under Diagnostic, disabled by default: **Ambient pictures shown**, the cached
-  pictures sharp enough for the picture quality, with the total, too small and size unknown
-  as attributes.
+  pictures sharp enough for the picture quality, with the total, too small, size unknown and
+  not panoramas as attributes. **Ambient style** offers **Pan panoramas only** when Ambient
+  has it (it then also reports the pictures to show).
 - **Assist:** **Assistant** (idle, listening, processing and so on; the attribute `mode`
   is `listen` or `hold` during a turn), switch **Wake word**, select **Wake word mode**,
   buttons **Activate assistant** and **Stop assistant**, and, disabled by default, **Start

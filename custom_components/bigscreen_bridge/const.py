@@ -5,8 +5,9 @@ DEFAULT_PORT = 8765
 # src/core/settings.cpp): the options of the `configure_ambient` action and of the selects.
 AMBIENT_CHOICES = {
     "source": ["scenic", "immich"],
-    "style": ["kenburns", "pan", "crossfade", "still"],
+    "style": ["kenburns", "pan", "crossfade", "still", "panorama"],
     "min_resolution": ["any", "hd", "4k", "screen"],
+    "picture_shape": ["any", "panorama"],
     "people_match": ["any", "all"],
     "media": ["photos", "videos", "both"],
     "motion": ["full", "reduced", "none"],
