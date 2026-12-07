@@ -56,6 +56,24 @@ bridge's full report, without the token.
 New LedFx virtuals, scenes or HyperHDR instances appear after reloading the
 integration.
 
+## Bridge updates
+
+A bridge that reports its updater (the `update` key in its state) gets an update
+entity, **Bridge**, shown under Settings → Updates like any other update:
+
+- **Install** asks the bridge for `update_install`: it starts its own updater
+  (`bigscreen-bridge-update.service`) with the newest release on its channel. This
+  happens even while something plays, which stops for about a minute while the bridge
+  restarts. A chosen version is not offered.
+- **Check for updates** asks the bridge for `update_check` (answered from its cache
+  when asked twice within a minute). A failed check is one warning in the log and is
+  shown in the release summary.
+- While the updater runs, the entity shows the update in progress. The last failed
+  update or check is in the release summary, and the release notes link to GitHub.
+
+An older bridge has no such key: then there is no entity and nothing is sent. The
+entity appears when an updated bridge connects.
+
 ## Glance, Ambient and Assist
 
 These need a bridge that reports `components` in its state (bigscreen-bridge with

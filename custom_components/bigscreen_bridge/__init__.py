@@ -19,6 +19,7 @@ PLATFORMS = [
     Platform.BUTTON,
     Platform.SELECT,
     Platform.EVENT,
+    Platform.UPDATE,
 ]
 
 
