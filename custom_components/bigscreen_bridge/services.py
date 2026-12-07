@@ -17,7 +17,7 @@ from homeassistant.helpers import entity_registry as er
 
 from .camera_sources import fill_sources
 from .client import BridgeClientError
-from .const import DOMAIN
+from .const import AMBIENT_CHOICES, DOMAIN
 
 TARGET = ("device_id", "entity_id", "area_id")
 PLAIN = r"[^\x00-\x1f\x7f]"
@@ -166,11 +166,11 @@ def _open(data):
 
 
 IDS = vol.All(cv.ensure_list, [ID])
+DATE = vol.Any(None, vol.All(cv.date, lambda value: value.isoformat()))  # null: no limit
+# Ambient's `configure` keys with Ambient's own ranges; the value sets are const.AMBIENT_CHOICES.
 CONFIGURE_FIELDS = {
     vol.Optional("enabled"): cv.boolean,
-    vol.Optional("source"): vol.In(["scenic", "immich"]),
     vol.Optional("collection"): ID,
-    vol.Optional("style"): vol.In(["kenburns", "pan", "crossfade", "still"]),
     vol.Optional("interval"): number(5, 3600, integer=True),
     vol.Optional("show_clock"): cv.boolean,
     vol.Optional("show_date"): cv.boolean,
@@ -178,17 +178,16 @@ CONFIGURE_FIELDS = {
     vol.Optional("idle_timeout"): number(30, 86400, integer=True),
     vol.Optional("albums"): vol.All(IDS, vol.Length(max=50)),
     vol.Optional("people"): vol.All(IDS, vol.Length(max=20)),
-    vol.Optional("people_match"): vol.In(["any", "all"]),
     vol.Optional("favorites"): cv.boolean,
     vol.Optional("tags"): vol.All(IDS, vol.Length(max=20)),
-    vol.Optional("taken_after"): vol.All(cv.date, lambda value: value.isoformat()),
-    vol.Optional("taken_before"): vol.All(cv.date, lambda value: value.isoformat()),
-    vol.Optional("media"): vol.In(["photos", "videos", "both"]),
-    vol.Optional("motion"): vol.In(["full", "reduced", "none"]),
+    vol.Optional("taken_after"): DATE,
+    vol.Optional("taken_before"): DATE,
     vol.Optional("cache_limit_mb"): number(64, 65536, integer=True),
     vol.Optional("paused_video_timeout"): number(0, 86400, integer=True),
     vol.Optional("expose_photo_details"): cv.boolean,
-    vol.Optional("overscan"): number(0, 10),
+    vol.Optional("overscan"): number(0, 10, integer=True),
+    vol.Optional("relocate_minutes"): number(1, 60, integer=True),
+    **{vol.Optional(key): vol.In(values) for key, values in AMBIENT_CHOICES.items()},
 }
 CONFIGURE = vol.All(
     vol.Schema({**TARGET_FIELDS, **CONFIGURE_FIELDS}),
@@ -215,7 +214,14 @@ ACTIONS = {
     "start_ambient": ("ambient_start", _plain(reason=pattern(r"[a-z_]{1,32}")), _passthrough),
     "stop_ambient": ("ambient_stop", _plain(), _passthrough),
     "configure_ambient": ("ambient_configure", CONFIGURE, _passthrough),
-    "activate_assistant": ("assist_activate", _plain(), lambda data: {"source": "home_assistant"}),
+    "activate_assistant": (
+        "assist_activate",
+        _plain(mode=vol.In(["listen", "hold"])),
+        lambda data: {"source": "home_assistant", **({"mode": data["mode"]} if "mode" in data else {})},
+    ),
+    "toggle_assistant": ("assist_toggle", _plain(), lambda data: {"source": "home_assistant"}),
+    "finish_assistant": ("assist_finish", _plain(), _passthrough),
+    "cancel_assistant": ("assist_cancel", _plain(), _passthrough),
     "launch_application": (
         "focus",
         vol.Schema({**TARGET_FIELDS, vol.Required("application"): vol.In(APPLICATIONS)}),

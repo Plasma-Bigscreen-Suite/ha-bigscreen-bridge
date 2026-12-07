@@ -88,6 +88,12 @@
       },
       "assist_activate": {
         "name": "Activate assistant"
+      },
+      "assist_cancel": {
+        "name": "Stop assistant"
+      },
+      "assist_toggle": {
+        "name": "Start or stop assistant"
       }
     },
     "event": {
@@ -168,6 +174,45 @@
         "state": {
           "none": "None"
         }
+      },
+      "ambient_min_resolution": {
+        "name": "Ambient picture quality",
+        "state": {
+          "any": "Any",
+          "hd": "HD (1280 × 720) or larger",
+          "4k": "4K (3840 × 2160) or larger",
+          "screen": "The screen's size or larger"
+        }
+      },
+      "ambient_burn_in_protection": {
+        "name": "Ambient burn-in protection",
+        "state": {
+          "off": "Off",
+          "standard": "Standard",
+          "strong": "Strong"
+        }
+      },
+      "ambient_clock_position": {
+        "name": "Ambient clock position",
+        "state": {
+          "moving": "Moving",
+          "top_left": "Top left",
+          "top": "Top",
+          "top_right": "Top right",
+          "right": "Right",
+          "bottom_right": "Bottom right",
+          "bottom": "Bottom",
+          "bottom_left": "Bottom left",
+          "left": "Left"
+        }
+      },
+      "ambient_text_color": {
+        "name": "Ambient text colour",
+        "state": {
+          "white": "White",
+          "shifting": "Shifting",
+          "dim": "Dim"
+        }
       }
     },
     "sensor": {
@@ -181,10 +226,36 @@
           "responding": "Responding",
           "executing": "Executing",
           "error": "Error"
+        },
+        "state_attributes": {
+          "mode": {
+            "name": "Listening mode",
+            "state": {
+              "listen": "Until you stop speaking",
+              "hold": "While held"
+            }
+          }
         }
       },
       "glance_experience": {
         "name": "Glance experience"
+      },
+      "ambient_pictures": {
+        "name": "Ambient pictures shown",
+        "state_attributes": {
+          "total": {
+            "name": "Cached pictures"
+          },
+          "too_small": {
+            "name": "Too small"
+          },
+          "unknown_size": {
+            "name": "Size unknown"
+          },
+          "showing_all": {
+            "name": "Showing all"
+          }
+        }
       }
     },
     "switch": {
@@ -198,6 +269,11 @@
     "update": {
       "bridge_update": {
         "name": "Bridge"
+      }
+    },
+    "number": {
+      "ambient_relocate_minutes": {
+        "name": "Ambient move clock every"
       }
     }
   },
@@ -455,11 +531,11 @@
         },
         "taken_after": {
           "name": "Taken after",
-          "description": "Only photos taken after this date."
+          "description": "Only photos taken after this date; empty for no limit."
         },
         "taken_before": {
           "name": "Taken before",
-          "description": "Only photos taken before this date."
+          "description": "Only photos taken before this date; empty for no limit."
         },
         "media": {
           "name": "Media",
@@ -483,13 +559,39 @@
         },
         "overscan": {
           "name": "Overscan",
-          "description": "Margin for televisions that crop the picture edge."
+          "description": "Margin for televisions that crop the picture edge, in whole percent."
+        },
+        "min_resolution": {
+          "name": "Picture quality",
+          "description": "Show only pictures at least this sharp (Ambient 0.5)."
+        },
+        "burn_in_protection": {
+          "name": "Burn-in protection",
+          "description": "How much the clock and credits move and dim; sets the next three unless they are given (Ambient 0.5)."
+        },
+        "clock_position": {
+          "name": "Clock position",
+          "description": "Where the clock stays, or moving."
+        },
+        "text_color": {
+          "name": "Text colour",
+          "description": "The colour of the clock and credits."
+        },
+        "relocate_minutes": {
+          "name": "Move clock every",
+          "description": "The clock and credits move at least this often, in minutes."
         }
       }
     },
     "activate_assistant": {
       "name": "Activate assistant",
-      "description": "Starts listening on the television, as if the wake word was said."
+      "description": "Starts listening on the television, as if the wake word was said.",
+      "fields": {
+        "mode": {
+          "name": "Mode",
+          "description": "Listen until you stop speaking (default), or hold the turn open until Finish assistant (Assist 0.5)."
+        }
+      }
     },
     "launch_application": {
       "name": "Launch application",
@@ -499,6 +601,61 @@
           "name": "Application",
           "description": "The application to open."
         }
+      }
+    },
+    "toggle_assistant": {
+      "name": "Start or stop assistant",
+      "description": "Starts listening when the assistant is idle, else stops it (Assist 0.5)."
+    },
+    "finish_assistant": {
+      "name": "Finish assistant",
+      "description": "Ends a turn started in hold mode: what was heard is answered (Assist 0.5)."
+    },
+    "cancel_assistant": {
+      "name": "Stop assistant",
+      "description": "Stops listening or answering on the television."
+    }
+  },
+  "selector": {
+    "min_resolution": {
+      "options": {
+        "any": "Any",
+        "hd": "HD (1280 × 720) or larger",
+        "4k": "4K (3840 × 2160) or larger",
+        "screen": "The screen's size or larger"
+      }
+    },
+    "burn_in_protection": {
+      "options": {
+        "off": "Off",
+        "standard": "Standard",
+        "strong": "Strong"
+      }
+    },
+    "clock_position": {
+      "options": {
+        "moving": "Moving",
+        "top_left": "Top left",
+        "top": "Top",
+        "top_right": "Top right",
+        "right": "Right",
+        "bottom_right": "Bottom right",
+        "bottom": "Bottom",
+        "bottom_left": "Bottom left",
+        "left": "Left"
+      }
+    },
+    "text_color": {
+      "options": {
+        "white": "White",
+        "shifting": "Shifting",
+        "dim": "Dim"
+      }
+    },
+    "assist_mode": {
+      "options": {
+        "listen": "Until you stop speaking",
+        "hold": "Until Finish assistant"
       }
     }
   }

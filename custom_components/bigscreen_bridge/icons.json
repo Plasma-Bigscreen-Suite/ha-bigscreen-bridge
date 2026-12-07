@@ -3,6 +3,36 @@
     "select": {
       "glance_camera": {
         "default": "mdi:cctv"
+      },
+      "ambient_min_resolution": {
+        "default": "mdi:image-size-select-large"
+      },
+      "ambient_burn_in_protection": {
+        "default": "mdi:television-shimmer"
+      },
+      "ambient_clock_position": {
+        "default": "mdi:clock-outline"
+      },
+      "ambient_text_color": {
+        "default": "mdi:format-color-text"
+      }
+    },
+    "number": {
+      "ambient_relocate_minutes": {
+        "default": "mdi:timer-sync-outline"
+      }
+    },
+    "sensor": {
+      "ambient_pictures": {
+        "default": "mdi:image-multiple"
+      }
+    },
+    "button": {
+      "assist_cancel": {
+        "default": "mdi:microphone-off"
+      },
+      "assist_toggle": {
+        "default": "mdi:microphone-settings"
       }
     }
   },
@@ -36,6 +66,15 @@
     },
     "launch_application": {
       "service": "mdi:application-outline"
+    },
+    "toggle_assistant": {
+      "service": "mdi:microphone-settings"
+    },
+    "finish_assistant": {
+      "service": "mdi:microphone-message"
+    },
+    "cancel_assistant": {
+      "service": "mdi:microphone-off"
     }
   }
 }
