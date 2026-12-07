@@ -30,7 +30,7 @@ jobs:
   ci:
     permissions:
       contents: read
-    uses: shreyasajj/ci/.github/workflows/python.yml@latest
+    uses: shreyasajj/ci/.github/workflows/python.yml@fix/report-newest-artifact
     with:
       # Home Assistant releases from 2026.3 on need Python >= 3.14.2.
       python-version: "3.14"
@@ -48,7 +48,7 @@ jobs:
     permissions:
       contents: read
       actions: read
-    uses: shreyasajj/ci/.github/workflows/report.yml@latest
+    uses: shreyasajj/ci/.github/workflows/report.yml@fix/report-newest-artifact
     with:
       needs: ${{ toJSON(needs) }}
       gates: combined=100
@@ -58,7 +58,7 @@ jobs:
     if: github.event_name == 'push' && github.ref_name == github.event.repository.default_branch
     permissions:
       contents: read
-    uses: shreyasajj/ci/.github/workflows/next-version.yml@latest
+    uses: shreyasajj/ci/.github/workflows/next-version.yml@fix/report-newest-artifact
 
   build:
     needs: version
@@ -75,7 +75,7 @@ jobs:
       # Zips custom_components/bigscreen_bridge with the version stamped into manifest.json and
       # uploads it as the release-ha-zip artifact. The repository's manifest.json is not changed.
       - name: Package the integration
-        uses: shreyasajj/ci/actions/ha-package@latest
+        uses: shreyasajj/ci/actions/ha-package@fix/report-newest-artifact
         with:
           version: ${{ needs.version.outputs.version }}
 
@@ -84,7 +84,7 @@ jobs:
     if: needs.version.outputs.release == 'true'
     permissions:
       contents: write
-    uses: shreyasajj/ci/.github/workflows/publish.yml@latest
+    uses: shreyasajj/ci/.github/workflows/publish.yml@fix/report-newest-artifact
     with:
       version: ${{ needs.version.outputs.version }}
       tag: ${{ needs.version.outputs.tag }}
