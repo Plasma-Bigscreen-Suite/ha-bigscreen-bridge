@@ -95,7 +95,8 @@ accepted as targets.
 | `bigscreen_bridge.open_experience` | Opens `camera`, `cameras`, `tv-controls`, `image`, `video` or `dashboard` |
 | `bigscreen_bridge.expand_overlay`, `minimize_overlay`, `dismiss_overlay` | Acts on the overlay on screen, or the one named |
 | `bigscreen_bridge.start_ambient`, `stop_ambient`, `configure_ambient` | Starts, stops or changes Ambient |
-| `bigscreen_bridge.activate_assistant` | Starts listening, as if the wake word was said |
+| `bigscreen_bridge.activate_assistant` | Starts listening, as if the wake word was said; with `mode: hold`, listens until `finish_assistant` |
+| `bigscreen_bridge.toggle_assistant`, `finish_assistant`, `cancel_assistant` | Starts or stops the assistant, ends a held turn, or stops it |
 | `bigscreen_bridge.launch_application` | Opens Couchside, Stremio TV, Flimmer or VacuumTube |
 
 The fields, their limits and examples are shown in **Developer tools → Actions**. An
@@ -189,10 +190,35 @@ not running:
   **Minimize overlay** and **Dismiss overlay**.
 - **Ambient:** **Ambient running**, switch **Ambient when idle**, selects **Ambient
   source**, **Ambient collection** and **Ambient style**, buttons **Start Ambient**,
-  **Stop Ambient** and **Next Ambient picture**.
-- **Assist:** **Assistant** (idle, listening, processing and so on), switch **Wake
-  word**, select **Wake word mode**, button **Activate assistant**.
+  **Stop Ambient** and **Next Ambient picture**. Under Configuration (Ambient 0.5 or
+  later): selects **Ambient picture quality** and **Ambient burn-in protection**, and,
+  disabled until you enable them, **Ambient clock position**, **Ambient text colour** and
+  the number **Ambient move clock every** (1 to 60 minutes; the protection level sets all
+  three). Under Diagnostic, disabled by default: **Ambient pictures shown**, the cached
+  pictures sharp enough for the picture quality, with the total, too small and size unknown
+  as attributes.
+- **Assist:** **Assistant** (idle, listening, processing and so on; the attribute `mode`
+  is `listen` or `hold` during a turn), switch **Wake word**, select **Wake word mode**,
+  buttons **Activate assistant** and **Stop assistant**, and, disabled by default, **Start
+  or stop assistant** (Assist 0.5 or later), for a physical switch.
 - An event entity per component: **Glance**, **Ambient** and **Assistant**.
+
+With an older Ambient or Assist, which does not report a setting or lacks a command, its
+entity is unavailable. Assist's microphone choice and longest hold (`max_hold`) are set on
+the television (Assist Settings): Assist offers them to programs on the television only.
+Its `prepare` command is not offered: it opens the microphone ahead of a remote's button
+press and is of no use from Home Assistant.
+
+A held turn from Home Assistant, for example from a push button that reports press and
+release:
+
+```yaml
+- action: bigscreen_bridge.activate_assistant
+  data:
+    mode: hold
+# ... when the button is let go:
+- action: bigscreen_bridge.finish_assistant
+```
 
 ### Events
 
