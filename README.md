@@ -1,6 +1,6 @@
-# Living Room Bridge for Home Assistant
+# Velune Bridge for Home Assistant
 
-> **Independent project:** Living Room Bridge for Home Assistant is part of the [Living Room Suite](https://github.com/Plasma-Bigscreen-Suite), an unofficial, independent project for Linux television setups. It is not affiliated with or endorsed by KDE. Existing repository, release, package, command and service identifiers remain unchanged during the naming transition.
+> **Independent project:** Velune Bridge for Home Assistant is part of the [Velune](https://github.com/Plasma-Bigscreen-Suite), an unofficial, independent project for Linux television setups. It is not affiliated with or endorsed by KDE. Existing repository, release, package, command and service identifiers remain unchanged during the naming transition.
 
 A Home Assistant integration for a TV running KDE Plasma Bigscreen. It talks to the
 Bigscreen Bridge service on the TV over an authenticated local WebSocket and gives
