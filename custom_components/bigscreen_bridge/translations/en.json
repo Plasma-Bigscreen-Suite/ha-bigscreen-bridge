@@ -46,11 +46,13 @@
         "description": "How the television reaches Home Assistant for camera overlays, and which cameras it may ask for by itself.",
         "data": {
           "television_url": "Home Assistant address for the television",
-          "television_cameras": "Cameras the television may request"
+          "television_cameras": "Cameras the television may request",
+          "camera_duration": "Camera on screen duration"
         },
         "data_description": {
           "television_url": "The address and port the television uses to reach Home Assistant. Empty uses Home Assistant's internal URL.",
-          "television_cameras": "Cameras the Camera on screen select offers (empty: every camera), and that a program on the television may show without an automation sending them first."
+          "television_cameras": "Cameras the Camera on screen select offers (empty: every camera), and that a program on the television may show without an automation sending them first.",
+          "camera_duration": "Seconds a camera chosen in Camera on screen stays; 0 keeps it until it is dismissed. Empty uses the television's default (30 seconds)."
         }
       }
     },
@@ -76,6 +78,12 @@
       },
       "glance_dismiss": {
         "name": "Dismiss overlay"
+      },
+      "glance_dismiss_camera": {
+        "name": "Dismiss camera"
+      },
+      "glance_expand_camera": {
+        "name": "Expand camera"
       },
       "ambient_start": {
         "name": "Start Ambient"
@@ -106,10 +114,25 @@
               "overlay_expanded": "Overlay expanded",
               "overlay_minimized": "Overlay minimized",
               "overlay_dismissed": "Overlay dismissed",
+              "overlay_updated": "Overlay updated",
+              "overlay_hidden": "Overlay waiting",
               "experience_opened": "Experience opened",
               "experience_closed": "Experience closed",
               "component_available": "Component available",
               "component_unavailable": "Component unavailable"
+            }
+          },
+          "reason": {
+            "name": "Reason",
+            "state": {
+              "timeout": "Time ran out",
+              "user": "Closed on the television",
+              "command": "Closed by Home Assistant",
+              "preempted": "Another overlay took the screen",
+              "locked": "Screen locked",
+              "error": "Camera stopped working",
+              "unavailable": "Glance stopped",
+              "unknown": "Unknown"
             }
           }
         }
@@ -248,6 +271,66 @@
       "glance_experience": {
         "name": "Glance experience"
       },
+      "glance_overlay": {
+        "name": "Overlay on screen",
+        "state": {
+          "none": "None",
+          "passive": "Passive",
+          "interactive": "Interactive",
+          "fullscreen": "Fullscreen"
+        },
+        "state_attributes": {
+          "overlay_id": {
+            "name": "Overlay"
+          },
+          "key": {
+            "name": "Key"
+          },
+          "content_type": {
+            "name": "Content"
+          },
+          "camera": {
+            "name": "Camera"
+          },
+          "experience": {
+            "name": "Experience"
+          },
+          "expandable": {
+            "name": "Expandable"
+          },
+          "expires_at": {
+            "name": "Closes at"
+          },
+          "queued": {
+            "name": "Waiting"
+          },
+          "last_dismissed_key": {
+            "name": "Last closed key"
+          },
+          "last_dismissed_content_type": {
+            "name": "Last closed content"
+          },
+          "last_dismissed_camera": {
+            "name": "Last closed camera"
+          },
+          "last_dismissed_reason": {
+            "name": "Last closed because",
+            "state": {
+              "timeout": "Time ran out",
+              "user": "Closed on the television",
+              "command": "Closed by Home Assistant",
+              "preempted": "Another overlay took the screen",
+              "locked": "Screen locked",
+              "error": "Camera stopped working",
+              "unavailable": "Glance stopped",
+              "unknown": "Unknown"
+            }
+          },
+          "last_dismissed_at": {
+            "name": "Last closed at"
+          }
+        }
+      },
       "ambient_pictures": {
         "name": "Ambient pictures shown",
         "state_attributes": {
@@ -374,7 +457,7 @@
         },
         "duration": {
           "name": "Duration",
-          "description": "Seconds until the overlay closes; 0 keeps it until dismissed."
+          "description": "Seconds until the overlay closes; 0 keeps it until it is dismissed. Default: the television's (30)."
         },
         "priority": {
           "name": "Priority",
@@ -439,6 +522,10 @@
         "overlay_id": {
           "name": "Overlay",
           "description": "The overlay to act on; the one on screen when empty."
+        },
+        "key": {
+          "name": "Key",
+          "description": "Act on the overlay shown with this key instead (show_overlay's key)."
         }
       }
     },
@@ -449,6 +536,10 @@
         "overlay_id": {
           "name": "Overlay",
           "description": "The overlay to act on; the one on screen when empty."
+        },
+        "key": {
+          "name": "Key",
+          "description": "Act on the overlay shown with this key instead (show_overlay's key)."
         }
       }
     },
@@ -459,6 +550,10 @@
         "overlay_id": {
           "name": "Overlay",
           "description": "The overlay to act on; the one on screen when empty."
+        },
+        "key": {
+          "name": "Key",
+          "description": "Close the overlay shown with this key instead (show_overlay's key), also while it waits. Nothing happens when it has gone already."
         },
         "all": {
           "name": "All",
