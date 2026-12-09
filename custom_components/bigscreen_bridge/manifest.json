@@ -9,7 +9,9 @@
   ],
   "config_flow": true,
   "dependencies": [
-    "http"
+    "http",
+    "intent",
+    "websocket_api"
   ],
   "documentation": "https://github.com/Plasma-Bigscreen-Suite/ha-bigscreen-bridge",
   "integration_type": "device",

@@ -34,7 +34,15 @@ EVENTS = {
         "experience_closed",
     ),
     "ambient": ("ambient_started", "ambient_stopped"),
-    "assist": ("assist_activated", "assist_completed"),
+    "assist": (
+        "assist_activated",
+        "assist_completed",
+        # Voice timers on the television's device (timers.py), set through Assist.
+        "timer_started",
+        "timer_updated",
+        "timer_cancelled",
+        "timer_finished",
+    ),
 }
 CAMERA_KEY = "camera_on_screen"  # the Glance overlay key of a camera chosen in the select
 NO_CAMERA = "none"

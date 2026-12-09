@@ -135,7 +135,11 @@
               "assist_activated": "Assistant activated",
               "assist_completed": "Assistant finished",
               "component_available": "Component available",
-              "component_unavailable": "Component unavailable"
+              "component_unavailable": "Component unavailable",
+              "timer_started": "Timer started",
+              "timer_updated": "Timer changed",
+              "timer_cancelled": "Timer cancelled",
+              "timer_finished": "Timer finished"
             }
           }
         }
