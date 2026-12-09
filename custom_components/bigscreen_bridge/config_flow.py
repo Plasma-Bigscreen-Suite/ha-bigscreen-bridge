@@ -165,7 +165,9 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 if state["device_id"] != entry.unique_id:
                     errors["base"] = "wrong_device"
                 else:
-                    return self.async_update_reload_and_abort(entry, data_updates={"token": token})
+                    # The entry's update listener reloads it; reloading here too would do it twice.
+                    self.hass.config_entries.async_update_entry(entry, data={**entry.data, "token": token})
+                    return self.async_abort(reason="reauth_successful")
             except BridgeClientError as exc:
                 errors["base"] = failure(exc)
             except (aiohttp.ClientError, TimeoutError, ValueError):
