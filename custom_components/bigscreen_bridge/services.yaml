@@ -346,6 +346,12 @@ configure_ambient:
         select:
           options: ["any", "panorama"]
           translation_key: "picture_shape"
+    scenery:
+      example: "motion"
+      selector:
+        select:
+          options: ["photos", "motion"]
+          translation_key: "scenery"
     burn_in_protection:
       example: "standard"
       selector:

@@ -51,6 +51,7 @@ AMBIENT_SELECTS = {
     "burn_in_protection": True,
     "clock_position": False,  # burn_in_protection sets it; for fine tuning only
     "text_color": False,
+    "scenery": True,  # photos or moving footage; the Ambient release after 0.5.0
 }
 
 
@@ -473,6 +474,11 @@ def _pictures(state):
     return pictures if isinstance(pictures, dict) else {}
 
 
+def _footage(state):
+    footage = state.get("footage")
+    return footage if isinstance(footage, dict) else {}
+
+
 def binary_sensors(coordinator, name):
     if name == "assist":
         return []
@@ -506,7 +512,18 @@ def sensors(coordinator, name):
                 needs=lambda s: bool(_pictures(s)),
                 category=EntityCategory.DIAGNOSTIC,
                 enabled=False,
-            )
+            ),
+            # The scene of moving footage on screen (None for photos), with what Ambient has.
+            ComponentSensor(
+                coordinator,
+                name,
+                "ambient_footage",
+                lambda s: _footage(s).get("scene"),
+                attributes=lambda s: {key: _footage(s).get(key) for key in ("available", "offline")},
+                needs=lambda s: bool(_footage(s)),
+                category=EntityCategory.DIAGNOSTIC,
+                enabled=False,
+            ),
         ]
     return [ComponentSensor(coordinator, name, "glance_experience", lambda s: s.get("experience"))]
 

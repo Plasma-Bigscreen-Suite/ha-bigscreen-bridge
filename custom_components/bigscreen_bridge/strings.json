@@ -221,6 +221,13 @@
           "any": "All",
           "panorama": "Panoramas only"
         }
+      },
+      "ambient_scenery": {
+        "name": "Ambient scenery",
+        "state": {
+          "photos": "Photos",
+          "motion": "Moving footage"
+        }
       }
     },
     "sensor": {
@@ -265,6 +272,17 @@
           },
           "not_panorama": {
             "name": "Not panoramas"
+          }
+        }
+      },
+      "ambient_footage": {
+        "name": "Ambient footage",
+        "state_attributes": {
+          "available": {
+            "name": "Footage available"
+          },
+          "offline": {
+            "name": "Offline scenes"
           }
         }
       }
@@ -595,6 +613,10 @@
         "picture_shape": {
           "name": "Pictures to show",
           "description": "All pictures, or panoramas only (the Ambient release after 0.5.0)."
+        },
+        "scenery": {
+          "name": "Scenery",
+          "description": "Photos, or licensed moving footage streamed to the television (the Ambient release after 0.5.0)."
         }
       }
     },
@@ -677,6 +699,12 @@
       "options": {
         "any": "All",
         "panorama": "Panoramas only"
+      }
+    },
+    "scenery": {
+      "options": {
+        "photos": "Photos",
+        "motion": "Moving footage"
       }
     }
   }
