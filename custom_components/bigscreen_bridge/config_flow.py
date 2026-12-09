@@ -82,8 +82,7 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             url = validate_url(f"http://{'[' + host + ']' if ':' in host else host}:{discovery_info.port}")
         except ValueError:
             return self.async_abort(reason="not_supported")
-        await self.async_set_unique_id(device_id)
-        known = self.hass.config_entries.async_entry_for_domain_unique_id(DOMAIN, device_id)
+        known = await self.async_set_unique_id(device_id)
         if known and known.data["url"].startswith("https://"):
             # Behind TLS: the plain address announced would send the token unencrypted.
             return self.async_abort(reason="already_configured")
