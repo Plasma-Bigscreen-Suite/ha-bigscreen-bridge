@@ -7,7 +7,7 @@ from homeassistant.components.intent.const import TIMER_DATA
 from homeassistant.components.intent.timers import TimersNotSupportedError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import intent
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.bigscreen_bridge.const import DOMAIN
 from custom_components.bigscreen_bridge.coordinator import EVENT

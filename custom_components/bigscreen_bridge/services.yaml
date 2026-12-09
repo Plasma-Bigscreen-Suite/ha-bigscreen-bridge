@@ -175,6 +175,10 @@ expand_overlay:
     overlay_id:
       selector:
         text: {}
+    key:
+      example: "doorbell"
+      selector:
+        text: {}
 minimize_overlay:
   target:
     entity:
@@ -183,12 +187,20 @@ minimize_overlay:
     overlay_id:
       selector:
         text: {}
+    key:
+      example: "doorbell"
+      selector:
+        text: {}
 dismiss_overlay:
   target:
     entity:
       integration: "bigscreen_bridge"
   fields:
     overlay_id:
+      selector:
+        text: {}
+    key:
+      example: "doorbell"
       selector:
         text: {}
     all:

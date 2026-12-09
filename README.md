@@ -95,7 +95,7 @@ accepted as targets.
 | --- | --- |
 | `bigscreen_bridge.show_overlay` | Shows a camera, image, video, notification or sensor values |
 | `bigscreen_bridge.open_experience` | Opens `camera`, `cameras`, `tv-controls`, `image`, `video` or `dashboard` |
-| `bigscreen_bridge.expand_overlay`, `minimize_overlay`, `dismiss_overlay` | Acts on the overlay on screen, or the one named |
+| `bigscreen_bridge.expand_overlay`, `minimize_overlay`, `dismiss_overlay` | Acts on the overlay on screen, the one named by `overlay_id`, or the one shown with a `key` |
 | `bigscreen_bridge.start_ambient`, `stop_ambient`, `configure_ambient` | Starts, stops or changes Ambient |
 | `bigscreen_bridge.activate_assistant` | Starts listening, as if the wake word was said; with `mode: hold`, listens until `finish_assistant` |
 | `bigscreen_bridge.toggle_assistant`, `finish_assistant`, `cancel_assistant` | Starts or stops the assistant, ends a held turn, or stops it |
@@ -127,9 +127,10 @@ data:
 2. On the TV's device page (or a dashboard) use the select **Camera on screen**. Its options are
    **None** and the cameras by name; the attribute `cameras` maps each name to its entity id.
    Choosing a camera shows it in the corner with the TV's defaults (Glance Settings →
-   Overlays); **Expand overlay** makes it fullscreen. **None** closes it. The select follows what
-   the TV shows, so it returns to **None** when the overlay closes or times out, and shows a
-   camera an automation put up.
+   Overlays) for 30 seconds, or as long as the option **Camera on screen duration** says (0: until
+   it is dismissed). **Expand camera** makes it fullscreen, **Dismiss camera** (or **None**)
+   closes it. The select follows what the TV shows, so it returns to **None** when the overlay
+   closes or times out, and shows a camera an automation put up.
 3. The first time, the TV refuses the camera because it does not trust Home Assistant's address
    yet. The select stays at **None** and Home Assistant says "The television does not trust
    http://homeassistant.local:8123 yet. On the television open Glance Settings → Sources and
@@ -159,6 +160,103 @@ automation:
       #   data: {camera_entity: camera.front_door, duration: 60, priority: 80, key: doorbell}
 ```
 
+### A doorbell camera that stays while someone is at the door
+
+`show_overlay` closes an overlay after `duration` seconds, 30 when it is not given; `duration: 0`
+keeps it until it is dismissed: by the person on the couch (Back on the remote while it is
+expanded, or **Dismiss camera**), or by `dismiss_overlay`. Give the overlay a `key` and dismiss it
+by that key, so the automation only ever closes its own overlay, never another camera or a
+notification that is on screen meanwhile. A dismiss by key of an overlay that is gone already does
+nothing. A second `show_overlay` with the same key changes the overlay in place, so a second ring
+or person does not stack a second camera. The automation below shows the camera when a person is
+seen or the doorbell rings, keeps it while the person is seen, and closes it 30 seconds after
+nobody is seen (2 minutes after a ring with nobody seen). Once the person on the couch has closed
+it, it comes back only with the next person or ring.
+
+```yaml
+automation:
+  - alias: Front door camera on the TV while someone is there
+    mode: queued
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.front_door_person  # person detected
+        to: "on"
+        id: arrived
+      - trigger: state
+        entity_id: binary_sensor.doorbell  # the doorbell button
+        to: "on"
+        id: arrived
+      - trigger: state
+        entity_id: binary_sensor.front_door_person
+        to: "off"
+        for: "00:00:30"  # nobody seen for 30 seconds
+        id: left
+      - trigger: state
+        entity_id: binary_sensor.doorbell
+        to: "off"
+        for: "00:02:00"  # a ring with nobody seen
+        id: left
+    actions:
+      - choose:
+          - conditions:
+              - condition: trigger
+                id: arrived
+            sequence:
+              - action: bigscreen_bridge.show_overlay
+                data:
+                  camera_entity: camera.front_door
+                  title: Front door
+                  priority: 80
+                  duration: 0  # until dismissed
+                  key: front_door
+          - conditions:
+              - condition: trigger
+                id: left
+              - condition: state
+                entity_id: binary_sensor.front_door_person
+                state: "off"
+            sequence:
+              - action: bigscreen_bridge.dismiss_overlay
+                data:
+                  key: front_door
+```
+
+To know what the person on the couch did with it, trigger on the events (see Events below):
+
+```yaml
+automation:
+  - alias: Front door camera closed on the TV
+    triggers:
+      - trigger: event
+        event_type: bigscreen_bridge_event
+        event_data:
+          type: overlay_dismissed
+          key: front_door
+          reason: user  # closed on the TV; timeout, command, locked, error ... otherwise
+    actions:
+      - action: notify.notify
+        data:
+          message: Someone on the couch closed the front door camera
+  - alias: Front door camera expanded on the TV
+    triggers:
+      - trigger: event
+        event_type: bigscreen_bridge_event
+        event_data:
+          type: overlay_expanded
+          key: front_door
+    actions:
+      - action: light.turn_on
+        target:
+          entity_id: light.porch
+```
+
+A dismiss or expand by key, and the `key` and `reason` of these events, need a bridge that lists
+`overlay_lifecycle` in its state's `features`; why an overlay closed needs a Glance that reports it (`overlay_events` in Glance's
+`features`), otherwise `reason` is `unknown`. With an older bridge the integration dismisses by key
+itself, for the overlay on screen, and the events have no `key` or `reason` (match on
+`overlay_id` from `overlay_shown` instead). Tested against the integration's stand-in bridge and,
+for the entities, the bridge's own tests; not yet on a TV with a real camera.
+
 This was tested against the real bridge with a stand-in Glance, and Glance's settings window on
 its own; not yet with a real camera on a TV.
 
@@ -170,13 +268,15 @@ snapshot, signed as Home Assistant's read-only content user. The links last for 
 overlay's duration plus a minute, at most an hour; Glance asks for new ones when they
 run out.
 
-Two options, under **Configure** on the integration:
+Three options, under **Configure** on the integration:
 - **Home Assistant address for the television**: the address the TV uses to reach
   Home Assistant, for example `http://homeassistant.local:8123`. Empty uses Home
   Assistant's internal URL.
 - **Cameras the television may request**: the cameras **Camera on screen** offers
   (empty: every camera), and those a program on the TV may show without an automation
   having sent them first. Other requests from the TV are refused.
+- **Camera on screen duration**: seconds a camera chosen in **Camera on screen** stays; 0 keeps
+  it until it is dismissed. Empty uses the TV's default (30 seconds).
 
 Glance only loads addresses whose origin is in its `trusted_origins` setting, so the
 Home Assistant address above has to be allowed there once (see above), as well as the
@@ -187,9 +287,17 @@ reason fails with "The television does not trust <origin> yet".
 
 Added to the TV device when its component first appears, and unavailable while it is
 not running:
-- **Glance:** **Glance overlay** (on while something is shown), **Glance experience**,
-  select **Camera on screen** (when Glance can show cameras), buttons **Expand overlay**,
-  **Minimize overlay** and **Dismiss overlay**.
+- **Glance:** **Glance overlay** (on while something is shown), **Overlay on screen** (`none`,
+  `passive`, `interactive` or `fullscreen`; attributes `overlay_id`, `key`, `content_type`,
+  `camera`, `experience`, `expandable`, `expires_at` (empty: until dismissed), `queued`, and with
+  a Glance that reports it, why the last overlay closed: `last_dismissed_key`,
+  `last_dismissed_content_type`, `last_dismissed_camera`, `last_dismissed_reason`,
+  `last_dismissed_at`), **Glance experience**, select **Camera on screen** (when Glance can show
+  cameras), buttons **Expand overlay**, **Minimize overlay** and **Dismiss overlay** (whatever is
+  on screen), and **Dismiss camera** and **Expand camera** (available only while a camera is on
+  screen, and for expand, while it is in the corner and may be expanded). These read the TV's
+  state, so they are right again after a reconnect or a restart, and unavailable while the
+  bridge is offline.
 - **Ambient:** **Ambient running**, switch **Ambient when idle**, selects **Ambient
   source**, **Ambient collection** and **Ambient style**, buttons **Start Ambient**,
   **Stop Ambient** and **Next Ambient picture**. Under Configuration (Ambient 0.5 or
@@ -237,9 +345,11 @@ Each event from the TV is also fired on Home Assistant's event bus as
 | `type` | Fields |
 | --- | --- |
 | `component_available`, `component_unavailable` | `component` |
-| `overlay_shown` | `overlay_id`, `key`, `content_type`, `presentation`, `priority` |
-| `overlay_expanded`, `overlay_minimized` | `overlay_id`, `presentation` |
-| `overlay_dismissed` | `overlay_id` |
+| `overlay_shown` | `overlay_id`, `key`, `content_type`, `presentation`, `priority`; with `overlay_lifecycle` also `camera`, `experience`, `expires_at` |
+| `overlay_expanded`, `overlay_minimized` | `overlay_id`, `presentation`; with `overlay_lifecycle` also `key`, `content_type`, `camera`, `experience` |
+| `overlay_updated` | a show with the same `key` changed the overlay in place; the fields of `overlay_expanded` (`overlay_lifecycle`) |
+| `overlay_hidden` | a higher priority overlay took the screen, this one waits; those fields and `reason: preempted` (`overlay_lifecycle`) |
+| `overlay_dismissed` | `overlay_id`; with `overlay_lifecycle` also `key`, `content_type`, `presentation`, `camera`, `experience` and `reason`: `timeout`, `user` (a person on the TV: remote, voice), `command` (Home Assistant), `locked`, `error` (the camera stopped), `unavailable` (Glance stopped) or `unknown` |
 | `experience_opened`, `experience_closed` | `experience` |
 | `ambient_started` | `source`, `collection` |
 | `ambient_stopped` | none |
@@ -363,8 +473,8 @@ data:
 The current version is the latest
 [release](https://github.com/Plasma-Bigscreen-Suite/ha-bigscreen-bridge/releases).
 Its automated tests run on two Home Assistant versions: this repository's own tests
-(`tests/unit`, `tests/component`, against a stand-in bridge) on 2026.10.4, the version
-`pytest-homeassistant-custom-component` pins in `requirements-test.txt`, and the tests against
+(`tests/unit`, `tests/component`, against a stand-in bridge) on 2026.12.1, the version
+`pytest-homeassistant` pins in `requirements-test.txt`, and the tests against
 the real bridge (the bridge repository's `tests/integration`) on 2026.11.2. Pairing
 with a code was also tested against the bridge on a real TV, but not yet from a
 running Home Assistant. Version 0.2.1 was also tested in a temporary Home Assistant
