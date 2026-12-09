@@ -337,8 +337,8 @@ data:
 The current version is the latest
 [release](https://github.com/Plasma-Bigscreen-Suite/ha-bigscreen-bridge/releases).
 Its automated tests run on two Home Assistant versions: this repository's own tests
-(`tests/unit`, `tests/component`, against a stand-in bridge) on 2026.10.4, the version
-`pytest-homeassistant-custom-component` pins in `requirements-test.txt`, and the tests against
+(`tests/unit`, `tests/component`, against a stand-in bridge) on 2026.12.1, the version
+`pytest-homeassistant` pins in `requirements-test.txt`, and the tests against
 the real bridge (the bridge repository's `tests/integration`) on 2026.11.2. Pairing
 with a code was also tested against the bridge on a real TV, but not yet from a
 running Home Assistant. Version 0.2.1 was also tested in a temporary Home Assistant
