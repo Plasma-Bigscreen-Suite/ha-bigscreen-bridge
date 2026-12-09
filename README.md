@@ -200,7 +200,12 @@ panoramas only; the Ambient release after 0.5.0) and **Ambient burn-in protectio
   three). Under Diagnostic, disabled by default: **Ambient pictures shown**, the cached
   pictures sharp enough for the picture quality, with the total, too small, size unknown and
   not panoramas as attributes. **Ambient style** offers **Pan panoramas only** when Ambient
-  has it (it then also reports the pictures to show).
+  has it (it then also reports the pictures to show). With the Ambient release after 0.5.0:
+  select **Ambient scenery** (Photos, or Moving footage streamed to the television; under
+  Configuration) and, under Diagnostic and disabled by default, **Ambient footage**: the
+  scene of moving footage on screen (unknown while photos show), with `available` and the
+  scenes kept `offline` as attributes. `configure_ambient` takes `scenery` too; an older
+  Ambient refuses it with an error.
 - **Assist:** **Assistant** (idle, listening, processing and so on; the attribute `mode`
   is `listen` or `hold` during a turn), switch **Wake word**, select **Wake word mode**,
   buttons **Activate assistant** and **Stop assistant**, and, disabled by default, **Start
@@ -240,8 +245,10 @@ Each event from the TV is also fired on Home Assistant's event bus as
 | `ambient_stopped` | none |
 | `assist_activated` | none |
 | `assist_completed` | `outcome`: `done`, `cancelled` or `error` |
+| `timer_started`, `timer_updated`, `timer_cancelled`, `timer_finished` | `timer_id`, `seconds_left`, `total_seconds`, `active` (see Voice timers) |
 
-Events carry ids, types and numbers only, never titles, URLs or anything said.
+Events carry ids, types and numbers only, never titles, URLs or anything said (a timer's
+name is not in its event).
 
 ```yaml
 triggers:
@@ -250,6 +257,25 @@ triggers:
     event_data:
       type: overlay_dismissed
 ```
+
+### Voice timers
+
+Home Assistant sets a timer by voice only for a device that handles timers. The TV's
+device does, while its entry is loaded: "set a timer for 5 minutes" said to the TV starts
+a timer of Home Assistant's own, and when it finishes the TV shows a **Timer finished**
+notification (on Glance) with the timer's name or length. A TV that is off, disconnected
+or locked when the timer ends shows nothing later; the `timer_finished` event above still
+fires, so an automation can announce it elsewhere. Timer changes also show on the
+**Assistant** event entity.
+
+This needs Assist to say which device it speaks for. Assist asks Home Assistant with the
+websocket command `bigscreen_bridge/timers/subscribe` (optional `bridge_id`, the bridge's
+device id; without it, the only TV), which answers with the TV's `device_id` and its
+running timers, and then sends every change (`started`, `updated`, `cancelled`,
+`finished`, each with `id`, `name`, `seconds_left`, `total_seconds`, `active`, `ends_at`
+in UTC seconds or null while paused, and `language`). An Assist that does not send a
+device gets Home Assistant's "this device does not support timers", as before. This has
+run in Home Assistant against a stand-in bridge only, not yet with Assist on a TV.
 
 ### Using the actions from Assist
 
