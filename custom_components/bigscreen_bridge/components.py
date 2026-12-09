@@ -30,6 +30,8 @@ EVENTS = {
         "overlay_expanded",
         "overlay_minimized",
         "overlay_dismissed",
+        "overlay_updated",  # a keyed show changed what is on screen in place (overlay_lifecycle)
+        "overlay_hidden",  # a higher priority overlay took the screen; this one waits (idem)
         "experience_opened",
         "experience_closed",
     ),
@@ -161,7 +163,8 @@ def shows_cameras(state):
 
 
 class CameraSelect(ComponentEntity, SelectEntity):
-    """Camera on screen: a camera shows with the television's defaults, None closes it.
+    """Camera on screen: a camera shows for the `camera_duration` option (unset: the television's
+    default, 30 s; 0: until dismissed), None closes it.
 
     The options are friendly names; the entity ids behind them are in the `cameras` attribute and
     stay the same when a camera is renamed. The current option is what Glance shows: the camera it
@@ -225,13 +228,12 @@ class CameraSelect(ComponentEntity, SelectEntity):
                     )
                 return
             entity_id = {name: entity_id for entity_id, name in self._offered().items()}[option]
-            content = {"type": "camera", "entity": entity_id}
-            await send_command(
-                self.coordinator.hass,
-                self.coordinator,
-                "glance_show",
-                {"content": content, "key": CAMERA_KEY},
-            )
+            arguments = {"content": {"type": "camera", "entity": entity_id}, "key": CAMERA_KEY}
+            # The `camera_duration` option: seconds, 0 until dismissed; unset, Glance's default (30 s).
+            duration = self.coordinator.entry.options.get("camera_duration")
+            if duration is not None:
+                arguments["duration"] = duration
+            await send_command(self.coordinator.hass, self.coordinator, "glance_show", arguments)
             self._sent = entity_id
         finally:
             # A refused camera goes back to what is really shown, usually None.
