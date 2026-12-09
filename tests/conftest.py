@@ -1,8 +1,8 @@
-"""Fixtures: a real Home Assistant (pytest-homeassistant-custom-component) and a stand-in bridge."""
+"""Fixtures: a real Home Assistant (pytest-homeassistant) and a stand-in bridge."""
 
 import pytest
 from homeassistant.config_entries import ConfigEntryState
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.bigscreen_bridge.const import DOMAIN
 

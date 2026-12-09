@@ -9,7 +9,7 @@ from homeassistant.const import STATE_UNAVAILABLE
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
-from pytest_homeassistant_custom_component.common import async_capture_events, async_fire_time_changed
+from pytest_homeassistant.common import async_capture_events, async_fire_time_changed
 
 from custom_components.bigscreen_bridge import coordinator as coordinator_module
 from custom_components.bigscreen_bridge.const import DOMAIN
