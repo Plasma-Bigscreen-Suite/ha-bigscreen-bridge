@@ -158,7 +158,11 @@
               "assist_activated": "Assistant activated",
               "assist_completed": "Assistant finished",
               "component_available": "Component available",
-              "component_unavailable": "Component unavailable"
+              "component_unavailable": "Component unavailable",
+              "timer_started": "Timer started",
+              "timer_updated": "Timer changed",
+              "timer_cancelled": "Timer cancelled",
+              "timer_finished": "Timer finished"
             }
           }
         }
@@ -243,6 +247,13 @@
         "state": {
           "any": "All",
           "panorama": "Panoramas only"
+        }
+      },
+      "ambient_scenery": {
+        "name": "Ambient scenery",
+        "state": {
+          "photos": "Photos",
+          "motion": "Moving footage"
         }
       }
     },
@@ -348,6 +359,17 @@
           },
           "not_panorama": {
             "name": "Not panoramas"
+          }
+        }
+      },
+      "ambient_footage": {
+        "name": "Ambient footage",
+        "state_attributes": {
+          "available": {
+            "name": "Footage available"
+          },
+          "offline": {
+            "name": "Offline scenes"
           }
         }
       }
@@ -690,6 +712,10 @@
         "picture_shape": {
           "name": "Pictures to show",
           "description": "All pictures, or panoramas only (the Ambient release after 0.5.0)."
+        },
+        "scenery": {
+          "name": "Scenery",
+          "description": "Photos, or licensed moving footage streamed to the television (the Ambient release after 0.5.0)."
         }
       }
     },
@@ -772,6 +798,12 @@
       "options": {
         "any": "All",
         "panorama": "Panoramas only"
+      }
+    },
+    "scenery": {
+      "options": {
+        "photos": "Photos",
+        "motion": "Moving footage"
       }
     }
   }
