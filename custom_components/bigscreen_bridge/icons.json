@@ -18,6 +18,9 @@
       },
       "ambient_picture_shape": {
         "default": "mdi:panorama-variant-outline"
+      },
+      "ambient_scenery": {
+        "default": "mdi:filmstrip"
       }
     },
     "number": {
@@ -28,6 +31,12 @@
     "sensor": {
       "ambient_pictures": {
         "default": "mdi:image-multiple"
+      },
+      "ambient_footage": {
+        "default": "mdi:movie-open-outline"
+      },
+      "glance_overlay": {
+        "default": "mdi:picture-in-picture-top-right"
       }
     },
     "button": {
@@ -36,6 +45,12 @@
       },
       "assist_toggle": {
         "default": "mdi:microphone-settings"
+      },
+      "glance_dismiss_camera": {
+        "default": "mdi:cctv-off"
+      },
+      "glance_expand_camera": {
+        "default": "mdi:fullscreen"
       }
     }
   },

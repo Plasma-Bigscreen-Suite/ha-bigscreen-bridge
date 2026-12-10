@@ -24,4 +24,5 @@ AMBIENT_CHOICES = {
         "left",
     ],
     "text_color": ["white", "shifting", "dim"],
+    "scenery": ["photos", "motion"],
 }

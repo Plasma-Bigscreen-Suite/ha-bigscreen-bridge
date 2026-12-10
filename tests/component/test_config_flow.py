@@ -296,3 +296,16 @@ async def test_options_set_the_television_address_and_cameras(hass, fake_bridge,
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert setup_entry.options == {"television_cameras": ["camera.door"]}
     await hass.async_block_till_done()
+
+
+async def test_options_set_how_long_a_chosen_camera_stays(hass, fake_bridge, setup_entry):
+    result = await hass.config_entries.options.async_init(setup_entry.entry_id)
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"camera_duration": 0.0})
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert setup_entry.options == {"television_cameras": [], "camera_duration": 0}
+    await hass.async_block_till_done()
+    # Left empty, the television's default applies again.
+    result = await hass.config_entries.options.async_init(setup_entry.entry_id)
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {})
+    assert setup_entry.options == {"television_cameras": []}
+    await hass.async_block_till_done()

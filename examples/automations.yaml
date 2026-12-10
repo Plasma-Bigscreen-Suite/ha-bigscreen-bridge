@@ -17,6 +17,66 @@
         priority: 80
         key: doorbell
 
+- alias: Front door camera on the TV while someone is there
+  # Until dismissed; closed by its key 30 seconds after nobody is seen (2 minutes after a ring
+  # with nobody seen), so another overlay on screen meanwhile is left alone.
+  mode: queued
+  triggers:
+    - trigger: state
+      entity_id: binary_sensor.front_door_person
+      to: "on"
+      id: arrived
+    - trigger: state
+      entity_id: binary_sensor.doorbell
+      to: "on"
+      id: arrived
+    - trigger: state
+      entity_id: binary_sensor.front_door_person
+      to: "off"
+      for: "00:00:30"
+      id: left
+    - trigger: state
+      entity_id: binary_sensor.doorbell
+      to: "off"
+      for: "00:02:00"
+      id: left
+  actions:
+    - choose:
+        - conditions:
+            - condition: trigger
+              id: arrived
+          sequence:
+            - action: bigscreen_bridge.show_overlay
+              data:
+                camera_entity: camera.front_door
+                title: Front door
+                priority: 80
+                duration: 0
+                key: front_door
+        - conditions:
+            - condition: trigger
+              id: left
+            - condition: state
+              entity_id: binary_sensor.front_door_person
+              state: "off"
+          sequence:
+            - action: bigscreen_bridge.dismiss_overlay
+              data:
+                key: front_door
+
+- alias: Front door camera closed on the TV by a person
+  triggers:
+    - trigger: event
+      event_type: bigscreen_bridge_event
+      event_data:
+        type: overlay_dismissed
+        key: front_door
+        reason: user
+  actions:
+    - action: notify.notify
+      data:
+        message: Someone on the couch closed the front door camera
+
 - alias: Doorbell through the Camera on screen select
   # The same with the select: the camera shows with the TV's own defaults (Glance Settings).
   triggers:

@@ -30,11 +30,21 @@ EVENTS = {
         "overlay_expanded",
         "overlay_minimized",
         "overlay_dismissed",
+        "overlay_updated",  # a keyed show changed what is on screen in place (overlay_lifecycle)
+        "overlay_hidden",  # a higher priority overlay took the screen; this one waits (idem)
         "experience_opened",
         "experience_closed",
     ),
     "ambient": ("ambient_started", "ambient_stopped"),
-    "assist": ("assist_activated", "assist_completed"),
+    "assist": (
+        "assist_activated",
+        "assist_completed",
+        # Voice timers on the television's device (timers.py), set through Assist.
+        "timer_started",
+        "timer_updated",
+        "timer_cancelled",
+        "timer_finished",
+    ),
 }
 CAMERA_KEY = "camera_on_screen"  # the Glance overlay key of a camera chosen in the select
 NO_CAMERA = "none"
@@ -51,6 +61,7 @@ AMBIENT_SELECTS = {
     "burn_in_protection": True,
     "clock_position": False,  # burn_in_protection sets it; for fine tuning only
     "text_color": False,
+    "scenery": True,  # photos or moving footage; the Ambient release after 0.5.0
 }
 
 
@@ -161,7 +172,8 @@ def shows_cameras(state):
 
 
 class CameraSelect(ComponentEntity, SelectEntity):
-    """Camera on screen: a camera shows with the television's defaults, None closes it.
+    """Camera on screen: a camera shows for the `camera_duration` option (unset: the television's
+    default, 30 s; 0: until dismissed), None closes it.
 
     The options are friendly names; the entity ids behind them are in the `cameras` attribute and
     stay the same when a camera is renamed. The current option is what Glance shows: the camera it
@@ -225,13 +237,12 @@ class CameraSelect(ComponentEntity, SelectEntity):
                     )
                 return
             entity_id = {name: entity_id for entity_id, name in self._offered().items()}[option]
-            content = {"type": "camera", "entity": entity_id}
-            await send_command(
-                self.coordinator.hass,
-                self.coordinator,
-                "glance_show",
-                {"content": content, "key": CAMERA_KEY},
-            )
+            arguments = {"content": {"type": "camera", "entity": entity_id}, "key": CAMERA_KEY}
+            # The `camera_duration` option: seconds, 0 until dismissed; unset, Glance's default (30 s).
+            duration = self.coordinator.entry.options.get("camera_duration")
+            if duration is not None:
+                arguments["duration"] = duration
+            await send_command(self.coordinator.hass, self.coordinator, "glance_show", arguments)
             self._sent = entity_id
         finally:
             # A refused camera goes back to what is really shown, usually None.
@@ -473,6 +484,11 @@ def _pictures(state):
     return pictures if isinstance(pictures, dict) else {}
 
 
+def _footage(state):
+    footage = state.get("footage")
+    return footage if isinstance(footage, dict) else {}
+
+
 def binary_sensors(coordinator, name):
     if name == "assist":
         return []
@@ -506,7 +522,18 @@ def sensors(coordinator, name):
                 needs=lambda s: bool(_pictures(s)),
                 category=EntityCategory.DIAGNOSTIC,
                 enabled=False,
-            )
+            ),
+            # The scene of moving footage on screen (None for photos), with what Ambient has.
+            ComponentSensor(
+                coordinator,
+                name,
+                "ambient_footage",
+                lambda s: _footage(s).get("scene"),
+                attributes=lambda s: {key: _footage(s).get(key) for key in ("available", "offline")},
+                needs=lambda s: bool(_footage(s)),
+                category=EntityCategory.DIAGNOSTIC,
+                enabled=False,
+            ),
         ]
     return [ComponentSensor(coordinator, name, "glance_experience", lambda s: s.get("experience"))]
 
