@@ -6,10 +6,9 @@ certificate changed, or which stopped offering TLS: the owner pairs it again.
 
 import voluptuous as vol
 from homeassistant.components.repairs import RepairsFlow
-from homeassistant.config_entries import ConfigEntryState
 from homeassistant.helpers import issue_registry as ir
 
-from .address import ISSUE, UNAVAILABLE
+from .address import ISSUE, UNAVAILABLE, async_store
 from .address import issue_id as issue_of
 from .client import BridgeClientError
 from .config_flow import CODE_FIELD, UNREACHABLE, failure, pair_again
@@ -40,22 +39,13 @@ class NewAddressFlow(RepairsFlow):
             # Removed, back at its old address, or announced at yet another address meanwhile.
             return self.async_abort(reason="outdated")
         if user_input is not None:
-            # A loaded entry is reloaded by its update listener; one that is retrying or failed
-            # has none, and should not wait for its next retry.
-            _reload(self.hass, entry, {**entry.data, "url": self.url})
+            async_store(self.hass, entry, {**entry.data, "url": self.url})
             return self.async_create_entry(data={})
         return self.async_show_form(
             step_id="confirm",
             data_schema=vol.Schema({}),
             description_placeholders={"name": entry.title, "old": entry.data["url"], "new": self.url},
         )
-
-
-def _reload(hass, entry, data):
-    listens = entry.state is ConfigEntryState.LOADED  # its update listener reloads it
-    hass.config_entries.async_update_entry(entry, data=data)
-    if not listens:
-        hass.config_entries.async_schedule_reload(entry.entry_id)
 
 
 class PairAgainFlow(RepairsFlow):
@@ -105,7 +95,7 @@ class PairAgainFlow(RepairsFlow):
                 if data is None:
                     errors["base"] = "wrong_device"
                 else:
-                    _reload(self.hass, entry, data)
+                    async_store(self.hass, entry, data)
                     return self.async_create_entry(data={})
         return self.async_show_form(
             step_id="pair",

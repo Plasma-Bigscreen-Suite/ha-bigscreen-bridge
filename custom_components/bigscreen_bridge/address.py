@@ -102,9 +102,19 @@ async def _follow(hass, entry, url, secure_port, fingerprint):
     if not await is_peer(async_get_clientsession(hass), target, fingerprint):
         LOGGER.warning("%s was announced at %s, which did not show its certificate", entry.title, target)
         return
-    listens = entry.state is ConfigEntryState.LOADED  # its update listener reloads it
-    hass.config_entries.async_update_entry(entry, data={**entry.data, "url": target})
-    if not listens:
+    async_store(hass, entry, {**entry.data, "url": target})
+
+
+@callback
+def async_store(hass, entry, data):
+    """Give the entry new data and reload it once.
+
+    A loaded entry is reloaded by its update listener. One that is still retrying, or stopped
+    (a rejected token, a changed certificate), has no listener and is reloaded right away.
+    """
+    loaded = entry.state is ConfigEntryState.LOADED
+    hass.config_entries.async_update_entry(entry, data=data)
+    if not loaded:
         hass.config_entries.async_schedule_reload(entry.entry_id)
 
 

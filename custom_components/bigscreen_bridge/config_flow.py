@@ -257,13 +257,9 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 if data is None:
                     errors["base"] = "wrong_device"
                 else:
-                    # The new token, and the address and pin when pairing moved the entry to TLS.
-                    updates = {"token": data["token"]} | {
-                        key: data[key]
-                        for key in ("url", "tls_fingerprint")
-                        if data.get(key) != entry.data.get(key)
-                    }
-                    return self.async_update_reload_and_abort(entry, data_updates=updates)
+                    # One reload: the entry's update listener's, or a scheduled one if it has none.
+                    address.async_store(self.hass, entry, {**entry.data, **data})
+                    return self.async_abort(reason="reauth_successful")
         return self.async_show_form(
             step_id="reauth_confirm",
             data_schema=vol.Schema({vol.Required("code"): CODE_FIELD}),
