@@ -6,6 +6,8 @@ Every test makes real TLS handshakes against stand-in bridges on 127.0.0.1 with 
 self-signed certificates (fake_bridge.identity()).
 """
 
+import asyncio
+
 import pytest
 from homeassistant import config_entries
 from homeassistant.config_entries import ConfigEntryState
@@ -85,6 +87,13 @@ def pinned_entry(hass, secure_bridge):
     )
     entry.add_to_hass(hass)
     return entry
+
+
+async def disconnect(bridge, coordinator):
+    """The bridge closes the connection, and the coordinator has seen it."""
+    await bridge.drop()
+    async with asyncio.timeout(2):
+        await coordinator.client.reader  # ends once the closed connection is read
 
 
 async def set_up(hass, entry):
@@ -167,6 +176,14 @@ async def test_an_http_address_typed_by_the_owner_is_secured_when_the_tv_offers_
 
 async def test_an_https_address_typed_by_the_owner_is_verified_as_usual(hass, secure_bridge):
     """A proxy with a real certificate: no pin, so the bridge's self-signed one is refused."""
+    report = hass.loop.get_exception_handler()
+
+    def handler(loop, context):
+        # The stand-in's side of the handshake Home Assistant broke off; not the integration's.
+        if not isinstance(context.get("exception"), ConnectionResetError):
+            report(loop, context)
+
+    hass.loop.set_exception_handler(handler)
     result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": config_entries.SOURCE_USER})
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"], {"url": secure_bridge.secure_url, "code": TOKEN}
@@ -199,8 +216,7 @@ async def test_the_upgrade_is_tried_again_when_the_tls_port_did_not_answer(hass,
     assert entry.state is ConfigEntryState.LOADED
     assert entry.data["url"] == secure_bridge.url and "tls_fingerprint" not in entry.data
     await secure_bridge.start_tls(secure_bridge.identity)
-    await secure_bridge.drop()
-    await secure_bridge.until_disconnected()
+    await disconnect(secure_bridge, entry.runtime_data)
     await entry.runtime_data.async_refresh()
     await hass.async_block_till_done()
     assert entry.data["url"] == secure_bridge.secure_url
@@ -354,9 +370,8 @@ async def test_a_certificate_change_while_connected_stops_reconnecting(
     await set_up(hass, pinned_entry)
     await secure_bridge.stop_tls()
     await secure_bridge.start_tls(other_identity)
-    await secure_bridge.drop()
-    await secure_bridge.until_disconnected()
     coordinator = pinned_entry.runtime_data
+    await disconnect(secure_bridge, coordinator)
     await coordinator.async_refresh()
     assert coordinator.refused and not coordinator.last_update_success
     assert issue(hass, "tls_mismatch", pinned_entry) is not None

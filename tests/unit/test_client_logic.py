@@ -69,7 +69,8 @@ def test_errors_carry_the_bridge_code():
         ("0", None),
         (65536, None),
         ("x", None),
-        ("\uff18\uff17\uff16\uff16", None)(" 8766", None),  # full-width digits,
+        ("\uff18\uff17\uff16\uff16", None),  # full-width digits
+        (" 8766", None),
         (True, None),
         (8766.0, None),
         (None, None),
