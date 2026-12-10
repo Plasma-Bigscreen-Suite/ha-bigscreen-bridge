@@ -806,5 +806,21 @@
         "motion": "Moving footage"
       }
     }
+  },
+  "issues": {
+    "new_address": {
+      "title": "{name} may have a new network address",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Use the new address for {name}?",
+            "description": "Home Assistant reaches {name} at {old}. A device on your network now says that it is this TV, at {new}.\n\nThis is normal when your router gives the TV a different address, for example after a power cut or a router restart. If {name} has stopped responding in Home Assistant, select Submit to connect to {new}. You do not need to pair again.\n\nIf {name} still works, or you do not recognise the new address, close this without submitting; you can also choose Ignore for this message in Repairs. Until you submit, Home Assistant keeps using {old} and sends nothing to {new}."
+          }
+        },
+        "abort": {
+          "outdated": "This message is out of date: the TV is back at its old address, or it has announced another address since you opened this. If the message is still listed in Repairs, open it again."
+        }
+      }
+    }
   }
 }

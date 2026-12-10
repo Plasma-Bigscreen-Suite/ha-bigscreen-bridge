@@ -37,6 +37,7 @@ class FakeBridge:
         self.pair_reply = (200, {"token": TOKEN})
         self.pair_requests = []
         self.connections = 0
+        self.authorizations = []  # the Authorization header of every /ws request, accepted or not
         self.sockets = set()
         self.idle = asyncio.Event()  # set while no socket is open
         self.idle.set()
@@ -94,6 +95,7 @@ class FakeBridge:
         return web.json_response(body, status=status)
 
     async def _ws(self, request):
+        self.authorizations.append(request.headers.get("Authorization"))
         if self.handshake_status is not None:
             return web.Response(status=self.handshake_status)
         header = request.headers.get("Authorization", "")

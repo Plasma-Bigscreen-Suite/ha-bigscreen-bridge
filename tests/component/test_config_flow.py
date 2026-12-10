@@ -166,14 +166,6 @@ async def test_zeroconf_ignores_what_it_cannot_use(hass, fake_bridge, properties
     assert result["reason"] == "not_supported"
 
 
-async def test_zeroconf_follows_a_known_tv_to_its_new_address(hass, fake_bridge, entry):
-    hass.config_entries.async_update_entry(entry, data={**entry.data, "url": "http://127.0.0.1:1"})
-    result = await start_zeroconf(hass, discovery(fake_bridge))
-    assert result["type"] is FlowResultType.ABORT
-    assert result["reason"] == "already_configured"
-    assert entry.data["url"] == fake_bridge.url
-
-
 async def test_zeroconf_keeps_an_https_address(hass, fake_bridge, entry):
     """A bridge behind TLS announces its plain port; following it would send the token in clear."""
     hass.config_entries.async_update_entry(entry, data={**entry.data, "url": "https://tv.local"})

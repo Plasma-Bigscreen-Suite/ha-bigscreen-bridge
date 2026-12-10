@@ -2,8 +2,9 @@
 
 from homeassistant.const import Platform
 from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers import issue_registry as ir
 
-from . import services, timers
+from . import address, services, timers
 from .const import DOMAIN
 from .coordinator import BridgeCoordinator
 
@@ -54,3 +55,8 @@ async def async_unload_entry(hass, entry):
         await entry.runtime_data.async_close()
         return True
     return False
+
+
+async def async_remove_entry(hass, entry):
+    """A removed television leaves no prompt about its address behind."""
+    ir.async_delete_issue(hass, DOMAIN, address.issue_id(entry.entry_id))

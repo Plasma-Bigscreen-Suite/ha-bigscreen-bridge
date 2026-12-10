@@ -16,6 +16,7 @@ from homeassistant.helpers.selector import (
     TextSelectorType,
 )
 
+from . import address
 from .client import BridgeAuthError, BridgeClient, BridgeClientError, pair, pairing_code, validate_url
 from .const import DOMAIN
 
@@ -95,12 +96,14 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             url = validate_url(f"http://{'[' + host + ']' if ':' in host else host}:{discovery_info.port}")
         except ValueError:
             return self.async_abort(reason="not_supported")
-        known = await self.async_set_unique_id(device_id)
-        if known and known.data["url"].startswith("https://"):
-            # Behind TLS: the plain address announced would send the token unencrypted.
-            return self.async_abort(reason="already_configured")
-        # A known TV that moved to another address is simply followed.
-        self._abort_if_unique_id_configured(updates={"url": url})
+        entry = await self.async_set_unique_id(device_id)
+        updates = {"url": url}  # only for an entry the owner chose to ignore, which has no token
+        if entry is not None and entry.source != config_entries.SOURCE_IGNORE:
+            # A configured TV is never moved by an announcement, which anyone on the network can
+            # make: the owner is asked first (address.py).
+            address.async_announced(self.hass, entry, url)
+            updates = None
+        self._abort_if_unique_id_configured(updates=updates)
         self._found = {"url": url, "name": discovery_info.properties.get("name") or host}
         self.context["title_placeholders"] = {"name": self._found["name"]}
         return await self.async_step_pair()
