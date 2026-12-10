@@ -5,12 +5,20 @@ import time
 from datetime import timedelta
 
 import aiohttp
-from homeassistant.exceptions import ConfigEntryAuthFailed, HomeAssistantError
+from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryError, HomeAssistantError
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
+from . import address
 from .camera_sources import camera_objects, fill_sources
-from .client import BridgeAuthError, BridgeClient, BridgeClientError
+from .client import (
+    BridgeAuthError,
+    BridgeClient,
+    BridgeClientError,
+    BridgeIdentityError,
+    secure_url,
+    tls_offer,
+)
 from .const import DOMAIN
 
 DIAGNOSTICS_INTERVAL = 30  # seconds between reads of the bridge's diagnostics
@@ -33,13 +41,21 @@ class BridgeCoordinator(DataUpdateCoordinator):
         self.diagnostics_at = 0.0
         self.event_listeners = []  # callables (event name, data) of the event entities
         self.sent_cameras = set()  # cameras sent to this television since the entry was loaded
-        self.client = BridgeClient(
-            async_get_clientsession(hass),
-            entry.data["url"],
-            entry.data["token"],
+        self.refused = False  # the TV's certificate changed: no more connections until paired again
+        # The entry as this coordinator uses it; a change to anything else reloads the entry.
+        self.applied = (dict(entry.data), dict(entry.options))
+        self.session = async_get_clientsession(hass)
+        self.client = self._client(entry.data["url"], entry.data.get("tls_fingerprint"))
+
+    def _client(self, url, fingerprint):
+        return BridgeClient(
+            self.session,
+            url,
+            self.entry.data["token"],
             self.async_set_updated_data,
             self._disconnected,
             self._event,
+            fingerprint=fingerprint,
         )
 
     def async_add_event_listener(self, listener):
@@ -77,12 +93,25 @@ class BridgeCoordinator(DataUpdateCoordinator):
     async def _async_update_data(self):
         try:
             if not self.client.ws or self.client.ws.closed:
+                if self.refused:
+                    raise UpdateFailed("The television's certificate changed; pair it again")
                 await self.client.close()
                 self.client.on_disconnect = self._disconnected
-                data = await self.client.connect()
+                try:
+                    data = await self.client.connect()
+                except BridgeIdentityError as exc:
+                    # Pinned, and the peer offered another certificate: it was sent nothing, and
+                    # is not asked again. Pairing again (repair issue or reauthentication) fixes it.
+                    self.refused = True
+                    address.async_identity_changed(self.hass, self.entry)
+                    raise ConfigEntryError("The television's certificate changed; pair it again") from exc
                 if data["device_id"] != self.entry.unique_id:
                     await self.client.close()
                     raise UpdateFailed("Device identity changed; configure this bridge separately")
+                if self.client.fingerprint:
+                    address.async_connected_securely(self.hass, self.entry)
+                elif self.client.url.startswith("http://"):
+                    data = await self._upgrade(data)
                 await self.refresh_diagnostics()
                 return data
             data = await self.client.command("get_state")
@@ -93,6 +122,38 @@ class BridgeCoordinator(DataUpdateCoordinator):
             raise ConfigEntryAuthFailed(str(exc)) from exc
         except (BridgeClientError, aiohttp.ClientError, TimeoutError, ValueError) as exc:
             raise UpdateFailed(str(exc)) from exc
+
+    async def _upgrade(self, data):
+        """Move a plain connection to the bridge's TLS listener and pin its certificate.
+
+        Trust on first use, only ever at the address stored in the entry: the certificate the
+        bridge names in its snapshot is pinned once a TLS connection to the same host shows it and
+        reports the same device and certificate. Until then, and if anything disagrees, the plain
+        connection stays and the next connection tries again. Returns the snapshot in use.
+        """
+        offer = tls_offer(data.get("tls"))
+        if offer is None:
+            return data  # an older bridge, or TLS turned off on the TV
+        port, fingerprint = offer
+        client = self._client(secure_url(self.client.url, port), fingerprint)
+        try:
+            secure = await client.connect()
+        except (BridgeClientError, aiohttp.ClientError, TimeoutError, ValueError) as exc:
+            await client.close()
+            log = LOGGER.warning if isinstance(exc, BridgeClientError) else LOGGER.debug
+            log("Staying on the plain connection; TLS on port %d failed: %s", port, type(exc).__name__)
+            return data
+        if secure["device_id"] != self.entry.unique_id or tls_offer(secure.get("tls")) != offer:
+            await client.close()
+            LOGGER.warning("Staying on the plain connection; TLS on port %d is another device", port)
+            return data
+        await self.client.close()
+        self.client = client
+        updated = {**self.entry.data, "url": client.url, "tls_fingerprint": fingerprint}
+        self.applied = (updated, dict(self.entry.options))
+        self.hass.config_entries.async_update_entry(self.entry, data=updated)
+        LOGGER.info("Connected to %s over TLS; its certificate is pinned", self.entry.title)
+        return secure
 
     async def _glance_request(self, data):
         """Answer a camera request made on the television, for cameras it may have.

@@ -4,7 +4,7 @@
     "step": {
       "user": {
         "title": "Connect your Bigscreen",
-        "description": "Enter the bridge address, for example {example}, and the pairing code shown on the TV (open Bridge Status from the launcher; press OK on its Pairing card for a new code). An existing bridge token also works.",
+        "description": "Enter the bridge address, for example {example}, and the pairing code shown on the TV (open Bridge Status from the launcher; press OK on its Pairing card for a new code). An existing bridge token also works.\n\nUse the TV's own http:// address: when the TV supports it, the connection is encrypted automatically. Enter an https:// address only for a proxy with a certificate from a certificate authority.",
         "data": {
           "url": "Bridge URL",
           "code": "Pairing code"
@@ -819,6 +819,56 @@
         },
         "abort": {
           "outdated": "This message is out of date: the TV is back at its old address, or it has announced another address since you opened this. If the message is still listed in Repairs, open it again."
+        }
+      }
+    },
+    "tls_mismatch": {
+      "title": "{name} could not prove that it is the paired TV",
+      "fix_flow": {
+        "step": {
+          "pair": {
+            "title": "Pair {name} again",
+            "description": "Home Assistant connects to {name} over an encrypted connection and checks that it is the same TV it was paired with. The device at {url} presented a different identity, so Home Assistant sent it nothing and stopped connecting to it.\n\nThis is expected after the TV's bridge was reinstalled or its settings were reset. It can also mean that another device is answering at that address. If you did not reinstall or reset the TV, check that the TV is on and that nothing else has taken its address before you pair again.\n\nEnter the pairing code shown on the TV: open Bridge Status from the Bigscreen launcher and press OK on its Pairing card for a new code.",
+            "data": {
+              "code": "Pairing code"
+            }
+          }
+        },
+        "error": {
+          "cannot_connect": "Cannot connect to the bridge",
+          "invalid_auth": "The code is wrong or has expired, or the token was rejected",
+          "wrong_device": "This address belongs to a different Bigscreen",
+          "too_many_attempts": "Too many pairing attempts; wait a minute and try again"
+        },
+        "abort": {
+          "outdated": "This TV is no longer set up in Home Assistant."
+        }
+      }
+    },
+    "tls_unavailable": {
+      "title": "{name} no longer offers an encrypted connection",
+      "fix_flow": {
+        "step": {
+          "unencrypted": {
+            "title": "Connect to {name} without encryption?",
+            "description": "Home Assistant was paired with {name} over an encrypted connection, but the TV now announces itself at {url} without one. This usually means that the TV's bridge went back to an older version, or that its encrypted connection was turned off.\n\nHome Assistant will not connect without encryption by itself. The best fix is to update the TV's bridge; this message then goes away on its own.\n\nIf you continue, you pair the TV again, and the pairing code and everything Home Assistant sends to the TV will cross your network unencrypted, as they did before the TV offered encryption. Only continue if you trust every device on your network."
+          },
+          "pair": {
+            "title": "Pair {name} again",
+            "description": "The TV is paired again at {url}. Enter the pairing code shown on the TV: open Bridge Status from the Bigscreen launcher and press OK on its Pairing card for a new code.",
+            "data": {
+              "code": "Pairing code"
+            }
+          }
+        },
+        "error": {
+          "cannot_connect": "Cannot connect to the bridge",
+          "invalid_auth": "The code is wrong or has expired, or the token was rejected",
+          "wrong_device": "This address belongs to a different Bigscreen",
+          "too_many_attempts": "Too many pairing attempts; wait a minute and try again"
+        },
+        "abort": {
+          "outdated": "This TV is no longer set up in Home Assistant."
         }
       }
     }

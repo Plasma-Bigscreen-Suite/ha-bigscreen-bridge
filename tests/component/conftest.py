@@ -2,6 +2,7 @@ import asyncio
 
 import pytest
 from aiohttp import ClientWebSocketResponse
+from homeassistant.setup import async_setup_component
 
 
 @pytest.fixture(autouse=True)
@@ -28,3 +29,10 @@ async def closed_websocket_heartbeats():
         owner = getattr(handle._callback, "__self__", None)
         if isinstance(owner, ClientWebSocketResponse) and owner.closed:
             handle.cancel()
+
+
+@pytest.fixture
+async def repairs(hass, hass_client):
+    """The Repairs page: what the owner opens to see and fix an issue."""
+    assert await async_setup_component(hass, "repairs", {})
+    return await hass_client()

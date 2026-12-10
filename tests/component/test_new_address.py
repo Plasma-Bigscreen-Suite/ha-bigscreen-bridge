@@ -9,7 +9,6 @@ import pytest
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers import issue_registry as ir
-from homeassistant.setup import async_setup_component
 from pytest_homeassistant.components.repairs import process_repair_fix_flow, start_repair_fix_flow
 
 from custom_components.bigscreen_bridge.const import DOMAIN
@@ -37,13 +36,6 @@ async def moved(socket_enabled):
     await bridge.start()
     yield bridge
     await bridge.stop()
-
-
-@pytest.fixture
-async def repairs(hass, hass_client):
-    """The Repairs page: what the owner opens to see and fix an issue."""
-    assert await async_setup_component(hass, "repairs", {})
-    return await hass_client()
 
 
 def issues(hass):
