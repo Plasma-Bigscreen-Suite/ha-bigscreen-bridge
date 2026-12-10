@@ -8,6 +8,9 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.selector import (
     EntitySelector,
     EntitySelectorConfig,
+    NumberSelector,
+    NumberSelectorConfig,
+    NumberSelectorMode,
     TextSelector,
     TextSelectorConfig,
     TextSelectorType,
@@ -19,6 +22,10 @@ from .const import DOMAIN
 CODE_FIELD = TextSelector(TextSelectorConfig(type=TextSelectorType.TEXT))
 URL_FIELD = TextSelector(TextSelectorConfig(type=TextSelectorType.URL))
 CAMERAS_FIELD = EntitySelector(EntitySelectorConfig(domain="camera", multiple=True))
+# Seconds a camera chosen in Camera on screen stays; 0 until dismissed, empty Glance's default (30).
+DURATION_FIELD = NumberSelector(
+    NumberSelectorConfig(min=0, max=3600, step=1, mode=NumberSelectorMode.BOX, unit_of_measurement="s")
+)
 
 
 async def credential(hass, url, value):
@@ -36,7 +43,8 @@ def failure(exc):
 
 
 class OptionsFlow(config_entries.OptionsFlow):
-    """The Home Assistant address the television uses, and cameras it may ask for itself."""
+    """The Home Assistant address the television uses, cameras it may ask for itself, and how long
+    a camera chosen in Camera on screen stays."""
 
     async def async_step_init(self, user_input=None):
         errors = {}
@@ -49,6 +57,8 @@ class OptionsFlow(config_entries.OptionsFlow):
                 errors["television_url"] = "invalid_url"
             else:
                 data["television_cameras"] = list(user_input.get("television_cameras", []))
+                if user_input.get("camera_duration") is not None:
+                    data["camera_duration"] = int(user_input["camera_duration"])
                 return self.async_create_entry(data=data)
         schema = vol.Schema(
             {
@@ -58,6 +68,9 @@ class OptionsFlow(config_entries.OptionsFlow):
                 vol.Optional("television_cameras", default=list(options.get("television_cameras", []))): (
                     CAMERAS_FIELD
                 ),
+                vol.Optional(
+                    "camera_duration", description={"suggested_value": options.get("camera_duration")}
+                ): DURATION_FIELD,
             }
         )
         return self.async_show_form(step_id="init", data_schema=schema, errors=errors)
@@ -82,7 +95,10 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             url = validate_url(f"http://{'[' + host + ']' if ':' in host else host}:{discovery_info.port}")
         except ValueError:
             return self.async_abort(reason="not_supported")
-        await self.async_set_unique_id(device_id)
+        known = await self.async_set_unique_id(device_id)
+        if known and known.data["url"].startswith("https://"):
+            # Behind TLS: the plain address announced would send the token unencrypted.
+            return self.async_abort(reason="already_configured")
         # A known TV that moved to another address is simply followed.
         self._abort_if_unique_id_configured(updates={"url": url})
         self._found = {"url": url, "name": discovery_info.properties.get("name") or host}

@@ -57,6 +57,9 @@ def url(value):
 
 TITLE = text(1, 200)
 ID = pattern(r"[A-Za-z0-9_.:-]{1,128}")
+KEY = pattern(r"[a-z0-9_.-]{1,64}")
+LIFECYCLE = "overlay_lifecycle"  # in the snapshot's `features`: the bridge takes `key` itself
+KEYED = ("glance_dismiss", "glance_expand", "glance_minimize")  # commands that take a `key`
 CAMERA = vol.All(cv.entity_domain("camera"), pattern(r"camera\.[a-z0-9_]{1,255}"))
 TARGET_FIELDS = {
     vol.Optional("device_id"): vol.All(cv.ensure_list, [cv.string]),
@@ -77,7 +80,7 @@ SHOW_OPTIONS = {
     vol.Optional("pause_media"): cv.boolean,
     vol.Optional("expandable"): cv.boolean,
     vol.Optional("animation"): vol.In(["fade", "slide", "none"]),
-    vol.Optional("key"): pattern(r"[a-z0-9_.-]{1,64}"),
+    vol.Optional("key"): KEY,
 }
 CONTENT = ("camera_entity", "image_url", "video_url", "notification", "sensor_items")
 SENSOR_ITEM = vol.Schema(
@@ -203,14 +206,31 @@ def _plain(**fields):
     return vol.Schema({**TARGET_FIELDS, **{vol.Optional(key): check for key, check in fields.items()}})
 
 
+def _key_alone(data):
+    if "key" in data and "all" in data:
+        raise vol.Invalid("give key or all, not both")
+    return data
+
+
+def _overlay(**fields):
+    """An overlay command for the overlay on screen, one named by `overlay_id`, or one by `key`."""
+    schema = {
+        **TARGET_FIELDS,
+        vol.Exclusive("overlay_id", "overlay"): ID,
+        vol.Exclusive("key", "overlay"): KEY,
+        **{vol.Optional(key): check for key, check in fields.items()},
+    }
+    return vol.All(vol.Schema(schema), _key_alone)
+
+
 APPLICATIONS = ("couchside", "stremio", "flimmer", "vacuumtube")
 # action -> (bridge command, schema, data -> bridge arguments)
 ACTIONS = {
     "show_overlay": ("glance_show", SHOW, _show),
     "open_experience": ("glance_open", OPEN, _open),
-    "expand_overlay": ("glance_expand", _plain(overlay_id=ID), _passthrough),
-    "minimize_overlay": ("glance_minimize", _plain(overlay_id=ID), _passthrough),
-    "dismiss_overlay": ("glance_dismiss", _plain(overlay_id=ID, all=cv.boolean), _passthrough),
+    "expand_overlay": ("glance_expand", _overlay(), _passthrough),
+    "minimize_overlay": ("glance_minimize", _overlay(), _passthrough),
+    "dismiss_overlay": ("glance_dismiss", _overlay(all=cv.boolean), _passthrough),
     "start_ambient": ("ambient_start", _plain(reason=pattern(r"[a-z_]{1,32}")), _passthrough),
     "stop_ambient": ("ambient_stop", _plain(), _passthrough),
     "configure_ambient": ("ambient_configure", CONFIGURE, _passthrough),
@@ -309,12 +329,40 @@ def first_origin(value):
     return None
 
 
+def by_key(coordinator, command, arguments):
+    """Arguments for this television of an overlay command that may name a `key`; None: nothing to do.
+
+    A bridge with `overlay_lifecycle` takes the key itself. For an older bridge the key becomes
+    the id of the overlay on screen with that key. With none on screen a dismiss has nothing to
+    do, and an expand or minimize is refused as the newer bridge refuses it (`not_found`).
+    """
+    data = coordinator.data or {}
+    if command not in KEYED or "key" not in arguments or LIFECYCLE in (data.get("features") or []):
+        return arguments
+    active = ((data.get("components") or {}).get("glance") or {}).get("active")
+    rest = {name: value for name, value in arguments.items() if name != "key"}
+    if isinstance(active, dict) and active.get("key") == arguments["key"] and active.get("overlay_id"):
+        return {**rest, "overlay_id": active["overlay_id"]}
+    if command == "glance_dismiss":
+        return None
+    raise HomeAssistantError(
+        translation_domain=DOMAIN,
+        translation_key="command_failed",
+        translation_placeholders={"code": "not_found"},
+    )
+
+
 async def send(hass, coordinator, command, arguments):
     """One bridge command to one television, with camera sources filled in and errors translated."""
+    arguments = by_key(coordinator, command, arguments)
+    if arguments is None:
+        return
     filled, cameras = await fill_sources(hass, coordinator.entry, command, arguments)
     try:
         await coordinator.client.command(command, **filled)
     except (BridgeClientError, aiohttp.ClientError, TimeoutError) as exc:
+        if command == "glance_dismiss" and "key" in filled and getattr(exc, "code", None) == "not_found":
+            return  # dismissed already: by the person, by its timeout, or never shown
         raise failure(exc, first_origin(filled)) from exc
     # Signed URLs for these may be renewed when the television asks (glance_request).
     coordinator.sent_cameras |= cameras

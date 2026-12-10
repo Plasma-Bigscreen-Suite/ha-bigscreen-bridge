@@ -3,7 +3,7 @@
 from homeassistant.const import Platform
 from homeassistant.helpers import config_validation as cv
 
-from . import services
+from . import services, timers
 from .const import DOMAIN
 from .coordinator import BridgeCoordinator
 
@@ -27,6 +27,7 @@ PLATFORMS = [
 async def async_setup(hass, config):
     """The actions exist once, whatever number of televisions is set up."""
     services.async_register(hass)
+    timers.async_setup(hass)
     return True
 
 
@@ -39,6 +40,7 @@ async def async_setup_entry(hass, entry):
     except BaseException:
         await coordinator.async_close()
         raise
+    timers.async_setup_entry(hass, entry, coordinator)
     entry.async_on_unload(entry.add_update_listener(async_reload_entry))
     return True
 
