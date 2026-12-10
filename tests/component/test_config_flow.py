@@ -233,7 +233,7 @@ async def test_pair_step_cannot_reach_a_stopped_bridge(hass, fake_bridge):
     assert result["errors"] == {"base": "cannot_connect"}
 
 
-async def test_reauth_replaces_the_token(hass, fake_bridge, setup_entry):
+async def test_reauth_replaces_the_token(hass, fake_bridge, setup_entry, caplog):
     new = "n" * 48
     fake_bridge.tokens.add(new)
     result = await setup_entry.start_reauth_flow(hass)
@@ -244,6 +244,9 @@ async def test_reauth_replaces_the_token(hass, fake_bridge, setup_entry):
     assert result["reason"] == "reauth_successful"
     await hass.async_block_till_done()
     assert setup_entry.data["token"] == new
+    # One connection to check the token, then a single reload.
+    assert fake_bridge.connections == 3
+    assert "update listener" not in caplog.text
 
 
 @pytest.mark.parametrize(
