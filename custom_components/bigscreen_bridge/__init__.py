@@ -47,7 +47,10 @@ async def async_setup_entry(hass, entry):
 
 
 async def async_reload_entry(hass, entry):
-    await hass.config_entries.async_reload(entry.entry_id)
+    # The coordinator records the TLS upgrade it made itself; it needs no reload for that.
+    applied = getattr(getattr(entry, "runtime_data", None), "applied", None)
+    if (dict(entry.data), dict(entry.options)) != applied:
+        await hass.config_entries.async_reload(entry.entry_id)
 
 
 async def async_unload_entry(hass, entry):
@@ -58,5 +61,6 @@ async def async_unload_entry(hass, entry):
 
 
 async def async_remove_entry(hass, entry):
-    """A removed television leaves no prompt about its address behind."""
-    ir.async_delete_issue(hass, DOMAIN, address.issue_id(entry.entry_id))
+    """A removed television leaves none of its repair issues behind."""
+    for kind in (address.ISSUE, address.MISMATCH, address.UNAVAILABLE):
+        ir.async_delete_issue(hass, DOMAIN, address.issue_id(entry.entry_id, kind))

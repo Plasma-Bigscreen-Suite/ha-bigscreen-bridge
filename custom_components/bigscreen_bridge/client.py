@@ -2,7 +2,9 @@
 
 import asyncio
 import contextlib
+import hashlib
 import re
+import ssl
 import uuid
 from urllib.parse import urlsplit
 
@@ -32,6 +34,79 @@ class BridgeAuthError(BridgeClientError):
     pass
 
 
+class BridgeIdentityError(BridgeClientError):
+    """The TLS peer offered another certificate than the one pinned; nothing was sent to it."""
+
+
+# The SHA-256 digest of the bridge certificate's DER form, as 64 lower-case hex characters.
+FINGERPRINT = re.compile(r"[0-9a-f]{64}")
+# Only for reading the certificate a bridge offers (`probe`); nothing is ever sent with it.
+NO_VERIFY = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+NO_VERIFY.check_hostname = False
+NO_VERIFY.verify_mode = ssl.CERT_NONE
+
+
+def tls_port(value):
+    """A port number 1..65535 from a TXT record (text), a snapshot or a reply (number); else None."""
+    if isinstance(value, str) and value.isdecimal() and value.isascii():
+        value = int(value)
+    return value if type(value) is int and 0 < value < 65536 else None
+
+
+def tls_offer(value):
+    """(port, fingerprint) of a `tls` object from a snapshot or a /pair reply; None if absent or bad."""
+    if not isinstance(value, dict) or isinstance(value.get("port"), str):
+        return None  # a number in JSON; only a TXT record writes it as text
+    port, fingerprint = tls_port(value.get("port")), value.get("fingerprint")
+    if port is None or not isinstance(fingerprint, str) or not FINGERPRINT.fullmatch(fingerprint):
+        return None
+    return port, fingerprint
+
+
+def pinned(fingerprint):
+    """The aiohttp `ssl` argument that accepts only this certificate, checked before anything is sent."""
+    return aiohttp.Fingerprint(bytes.fromhex(fingerprint))
+
+
+def secure_url(url, port):
+    """`https://<host of url>:<port>`."""
+    host = urlsplit(url).hostname
+    return f"https://{'[' + host + ']' if ':' in host else host}:{port}"
+
+
+async def probe(url):
+    """The fingerprint of the certificate offered at `url`, read without sending anything."""
+    parts = urlsplit(url)
+    async with asyncio.timeout(10):
+        _, writer = await asyncio.open_connection(parts.hostname, parts.port, ssl=NO_VERIFY)
+    try:
+        certificate = writer.get_extra_info("ssl_object").getpeercert(binary_form=True)
+        return hashlib.sha256(certificate).hexdigest()
+    finally:
+        writer.close()
+        with contextlib.suppress(OSError, ssl.SSLError):
+            await writer.wait_closed()
+
+
+async def offered_tls_port(session, url):
+    """The TLS port a bridge at the plain `url` reports in /health; None for an older bridge."""
+    try:
+        async with asyncio.timeout(10), session.get(url + "/health") as response:
+            body = await response.json(content_type=None)
+    except (aiohttp.ClientError, TimeoutError, ValueError):
+        return None
+    return tls_port(body.get("tls_port")) if isinstance(body, dict) else None
+
+
+async def is_peer(session, url, fingerprint):
+    """Whether the TLS peer at `url` holds the pinned certificate; only /health is asked, no token."""
+    try:
+        async with asyncio.timeout(10), session.get(url + "/health", ssl=pinned(fingerprint)):
+            return True
+    except (aiohttp.ClientError, TimeoutError):
+        return False
+
+
 PAIRING_CODE = re.compile(r"[23456789ABCDEFGHJKMNPQRSTVWXYZ]{8}")
 
 
@@ -41,15 +116,22 @@ def pairing_code(value):
     return code if PAIRING_CODE.fullmatch(code) else None
 
 
-async def pair(session, url, code, name="Home Assistant"):
-    """Exchange the code shown on the TV for this client's own token."""
+async def pair(session, url, code, name="Home Assistant", fingerprint=None):
+    """Exchange the code shown on the TV for this client's own token; pinned when `fingerprint` is set."""
     url = validate_url(url)
-    async with asyncio.timeout(10):
-        async with session.post(url + "/pair", json={"code": code, "name": name}) as response:
-            try:
-                body = await response.json(content_type=None)
-            except ValueError as exc:
-                raise BridgeClientError("Unexpected pairing reply") from exc
+    try:
+        async with asyncio.timeout(10):
+            async with session.post(
+                url + "/pair",
+                json={"code": code, "name": name},
+                ssl=pinned(fingerprint) if fingerprint else True,
+            ) as response:
+                try:
+                    body = await response.json(content_type=None)
+                except ValueError as exc:
+                    raise BridgeClientError("Unexpected pairing reply") from exc
+    except aiohttp.ServerFingerprintMismatch as exc:
+        raise BridgeIdentityError("The bridge offered another certificate") from exc
     if response.status == 200 and isinstance(body, dict) and isinstance(body.get("token"), str):
         return body
     error = (body.get("error") or {}) if isinstance(body, dict) else {}
@@ -75,10 +157,13 @@ def validate_url(value):
 
 
 class BridgeClient:
-    def __init__(self, session, url, token, on_state=None, on_disconnect=None, on_event=None):
+    def __init__(
+        self, session, url, token, on_state=None, on_disconnect=None, on_event=None, fingerprint=None
+    ):
         self.session = session
         self.url = validate_url(url)
         self.token = token
+        self.fingerprint = fingerprint  # set: only the TLS peer with this certificate gets the token
         self.on_state = on_state
         self.on_disconnect = on_disconnect
         self.on_event = on_event
@@ -96,7 +181,10 @@ class BridgeClient:
                     heartbeat=20,
                     max_msg_size=1024 * 1024,
                     timeout=aiohttp.ClientWSTimeout(ws_close=5),
+                    ssl=pinned(self.fingerprint) if self.fingerprint else True,
                 )
+        except aiohttp.ServerFingerprintMismatch as exc:
+            raise BridgeIdentityError("The bridge offered another certificate") from exc
         except aiohttp.WSServerHandshakeError as exc:
             if exc.status == 401:
                 raise BridgeAuthError("Bridge rejected the token") from exc
