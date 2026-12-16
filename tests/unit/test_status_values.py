@@ -61,6 +61,15 @@ def test_sendspin_status_is_one_of_the_known_values():
     assert sensor._sendspin_attributes(entity({}))["supervisor"] is None
 
 
+def test_the_speaker_held_for_a_video_app_is_a_known_status():
+    held = {**SENDSPIN, "status": "held", "hold_reason": "vacuumtube", "supervisor": {"state": "held"}}
+    assert sensor._sendspin_status(entity({"sendspin": held})) == "held"
+    attributes = sensor._sendspin_attributes(entity({"sendspin": held}))
+    assert attributes["hold_reason"] == "vacuumtube"
+    assert attributes["supervisor"] == "held"
+    assert sensor._sendspin_attributes(entity({"sendspin": SENDSPIN}))["hold_reason"] is None  # older bridge
+
+
 def test_health_and_display():
     assert binary_sensor._health(entity()) is None
     assert binary_sensor._health(entity(diagnostics=DIAGNOSTICS)) is False
