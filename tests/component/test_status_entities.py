@@ -48,5 +48,9 @@ async def test_status_entities(hass, fake_bridge, entry):
     without_grabber = {**LIGHTS, "hyperhdr": {**LIGHTS["hyperhdr"], "grabber": None}}
     await push(hass, fake_bridge, entry, active_app="stremio", lights=without_grabber)
     assert state("sensor", "focused_app").state == "Stremio TV"
+    held = {**SENDSPIN, "status": "held", "hold_reason": "stremio", "supervisor": {"state": "held"}}
+    await push(hass, fake_bridge, entry, sendspin=held)
+    assert state("sensor", "sendspin").state == "held"
+    assert state("sensor", "sendspin").attributes["hold_reason"] == "stremio"
     assert state("sensor", "hyperhdr_grabber").state == "none"
     await unload(hass, entry)

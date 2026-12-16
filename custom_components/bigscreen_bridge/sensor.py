@@ -85,7 +85,14 @@ def _latest_warning(entity):
     return {"latest": rows[-1].get("message"), "latest_at": rows[-1].get("at")} if rows else {"latest": None}
 
 
-SENDSPIN_STATUSES = ["not_running", "waiting_for_server", "connected", "pairing_required", "pairing_failed"]
+SENDSPIN_STATUSES = [
+    "not_running",
+    "waiting_for_server",
+    "connected",
+    "pairing_required",
+    "pairing_failed",
+    "held",  # the speaker is off while a video app is in front
+]
 NOW_PLAYING_FIELDS = (
     "state",
     "artist",
@@ -140,6 +147,7 @@ def _sendspin_attributes(entity):
         "player_id",
         "pairing_code",
         "pairing_error",
+        "hold_reason",
     )
     return {key: state.get(key) for key in keys} | {
         "supervisor": (state.get("supervisor") or {}).get("state"),
