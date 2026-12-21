@@ -1,4 +1,5 @@
-"""Entities for Glance, Ambient and Assist, created only for components the television reports.
+"""Entities for Glance, Ambient, Assist and Couchloom Cast, created only for components the
+television reports.
 
 A component is present while the bridge's snapshot has its key in `components`. Entities for a
 component that appears later are added then, once; while it is away they are unavailable.
@@ -22,7 +23,7 @@ from .entity import BridgeEntity
 from .services import failure
 from .services import send as send_command
 
-NAMES = ("glance", "ambient", "assist")
+NAMES = ("glance", "ambient", "assist", "cast")
 AVAILABILITY = ("component_available", "component_unavailable")
 EVENTS = {
     "glance": (
@@ -45,11 +46,15 @@ EVENTS = {
         "timer_cancelled",
         "timer_finished",
     ),
+    "cast": (),  # Couchloom Cast reports its state only; its event entity tells arrival and departure
 }
 CAMERA_KEY = "camera_on_screen"  # the Glance overlay key of a camera chosen in the select
 NO_CAMERA = "none"
 CAMERA_ENTITY = re.compile(r"camera\.[a-z0-9_]{1,255}")
 ASSIST_STATES = ["idle", "wake", "listening", "processing", "responding", "executing", "error"]
+# Couchloom Cast's states (its redacted view for Home Assistant, bigscreen-bridge docs/protocol.md).
+CAST_STATES = ["idle", "starting", "degraded", "opening", "ready", "playing", "paused"]
+CAST_PLAYING = ("status", "media_type", "player", "title", "source", "live", "duration", "sender_role")
 WAKE_WORD_MODES = ["local", "home_assistant", "off"]
 # Selects for Ambient settings it reports in its state, beyond source, collection and style:
 # setting -> shown by default. Ambient 0.5 added these; with an older Ambient, which does not
@@ -433,6 +438,9 @@ def push_to_talk(state):
 
 
 def buttons(coordinator, name):
+    if name == "cast":
+        # Available only while the owner lets Home Assistant stop playback.
+        return [ComponentButton(coordinator, name, "cast_stop", needs=cast_may_stop)]
     keys = {
         "glance": ("glance_expand", "glance_minimize", "glance_dismiss"),
         "ambient": ("ambient_start", "ambient_stop", "ambient_next"),
@@ -489,13 +497,64 @@ def _footage(state):
     return footage if isinstance(footage, dict) else {}
 
 
+def cast_shared(state):
+    """Whether the owner shares Couchloom Cast with Home Assistant; until then nothing is shown."""
+    return state.get("enabled") is True
+
+
+def _cast_playing(state):
+    """What plays, as Couchloom Cast reports it: nothing of a private session but that it is one."""
+    now = state.get("now_playing")
+    if not isinstance(now, dict):
+        return dict.fromkeys(("private", *CAST_PLAYING))
+    if now.get("private") is not False:
+        return {"private": True, **dict.fromkeys(CAST_PLAYING), "status": now.get("status")}
+    return {"private": False, **{key: now.get(key) for key in CAST_PLAYING}}
+
+
+def _cast_attributes(state):
+    cec = state.get("cec") if isinstance(state.get("cec"), dict) else {}
+    return {
+        **_cast_playing(state),
+        "controls": list(state.get("controls") or []),
+        "volume_mode": state.get("volume_mode"),
+        "pending_requests": state.get("pending_requests"),
+        "cec_connected": cec.get("connected"),
+        "tv_power": cec.get("tv_power"),
+        "tv_active_source": cec.get("active_source"),
+    }
+
+
+def cast_may_stop(state):
+    return cast_shared(state) and "stop" in state.get("controls", ())
+
+
 def binary_sensors(coordinator, name):
     if name == "assist":
         return []
+    if name == "cast":
+        return [ComponentActive(coordinator, name, "cast_active", needs=cast_shared)]
     return [ComponentActive(coordinator, name, f"{name}_active")]
 
 
 def sensors(coordinator, name):
+    if name == "cast":
+        # No media player: what Couchloom Cast opened plays in an application whose own player
+        # (VacuumTube, Stremio TV ...) this integration already has. These only say what Cast did.
+        return [
+            ComponentSensor(
+                coordinator,
+                name,
+                "cast_state",
+                lambda s: s.get("state"),
+                CAST_STATES,
+                attributes=_cast_attributes,
+                needs=cast_shared,
+            ),
+            ComponentSensor(
+                coordinator, name, "cast_queue", lambda s: s.get("queue_length"), needs=cast_shared
+            ),
+        ]
     if name == "assist":
         return [
             ComponentSensor(

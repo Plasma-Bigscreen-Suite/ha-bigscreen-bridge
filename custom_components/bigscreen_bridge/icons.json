@@ -37,6 +37,12 @@
       },
       "glance_overlay": {
         "default": "mdi:picture-in-picture-top-right"
+      },
+      "cast_state": {
+        "default": "mdi:cast"
+      },
+      "cast_queue": {
+        "default": "mdi:playlist-play"
       }
     },
     "button": {
@@ -51,6 +57,9 @@
       },
       "glance_expand_camera": {
         "default": "mdi:fullscreen"
+      },
+      "cast_stop": {
+        "default": "mdi:cast-off"
       }
     }
   },
@@ -93,6 +102,18 @@
     },
     "cancel_assistant": {
       "service": "mdi:microphone-off"
+    },
+    "cast_send": {
+      "service": "mdi:cast"
+    },
+    "cast_enqueue": {
+      "service": "mdi:playlist-plus"
+    },
+    "cast_stop": {
+      "service": "mdi:cast-off"
+    },
+    "cast_control": {
+      "service": "mdi:play-pause"
     }
   }
 }

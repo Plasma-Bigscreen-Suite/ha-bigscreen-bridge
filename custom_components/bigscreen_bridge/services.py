@@ -1,4 +1,4 @@
-"""Actions for Glance overlays, Ambient, the assistant and the fixed applications.
+"""Actions for Glance overlays, Ambient, the assistant, Couchloom Cast and the fixed applications.
 
 Registered once, in `async_setup`. Each action targets one or more Bigscreen devices (by device,
 entity or area; with no target and exactly one television, that one), is validated here with
@@ -224,6 +224,13 @@ def _overlay(**fields):
 
 
 APPLICATIONS = ("couchside", "stremio", "flimmer", "vacuumtube")
+# Couchloom Cast: the television's owner decides what Home Assistant may do (it may turn a
+# `play_now` into a request on the TV, or refuse); the bridge and Cast check every argument again.
+CAST_SEND = _plain(action=vol.In(["play_now", "ask"]), start_time=number(0, 172800)).extend(
+    {vol.Required("url"): url}
+)
+CAST_ENQUEUE = _plain().extend({vol.Required("url"): url})
+CAST_CONTROL = _plain().extend({vol.Required("action"): vol.In(["play", "pause", "next", "previous"])})
 # action -> (bridge command, schema, data -> bridge arguments)
 ACTIONS = {
     "show_overlay": ("glance_show", SHOW, _show),
@@ -242,6 +249,10 @@ ACTIONS = {
     "toggle_assistant": ("assist_toggle", _plain(), lambda data: {"source": "home_assistant"}),
     "finish_assistant": ("assist_finish", _plain(), _passthrough),
     "cancel_assistant": ("assist_cancel", _plain(), _passthrough),
+    "cast_send": ("cast_send", CAST_SEND, _passthrough),
+    "cast_enqueue": ("cast_enqueue", CAST_ENQUEUE, _passthrough),
+    "cast_stop": ("cast_stop", _plain(), _passthrough),
+    "cast_control": ("cast_control", CAST_CONTROL, _passthrough),
     "launch_application": (
         "focus",
         vol.Schema({**TARGET_FIELDS, vol.Required("application"): vol.In(APPLICATIONS)}),
