@@ -67,6 +67,9 @@
       },
       "ambient_active": {
         "name": "Ambient running"
+      },
+      "cast_active": {
+        "name": "Couchloom Cast active"
       }
     },
     "button": {
@@ -102,6 +105,9 @@
       },
       "assist_toggle": {
         "name": "Start or stop assistant"
+      },
+      "cast_stop": {
+        "name": "Stop casting"
       }
     },
     "event": {
@@ -163,6 +169,17 @@
               "timer_updated": "Timer changed",
               "timer_cancelled": "Timer cancelled",
               "timer_finished": "Timer finished"
+            }
+          }
+        }
+      },
+      "cast_events": {
+        "name": "Couchloom Cast",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "component_available": "Component available",
+              "component_unavailable": "Component unavailable"
             }
           }
         }
@@ -372,6 +389,68 @@
             "name": "Offline scenes"
           }
         }
+      },
+      "cast_state": {
+        "name": "Couchloom Cast",
+        "state": {
+          "idle": "Idle",
+          "starting": "Starting",
+          "degraded": "Degraded",
+          "opening": "Opening",
+          "ready": "Ready on the TV",
+          "playing": "Playing",
+          "paused": "Paused"
+        },
+        "state_attributes": {
+          "private": {
+            "name": "Private session"
+          },
+          "status": {
+            "name": "Status"
+          },
+          "media_type": {
+            "name": "Media type"
+          },
+          "player": {
+            "name": "Player"
+          },
+          "title": {
+            "name": "Title"
+          },
+          "source": {
+            "name": "Source"
+          },
+          "live": {
+            "name": "Live"
+          },
+          "duration": {
+            "name": "Duration"
+          },
+          "sender_role": {
+            "name": "Sent by"
+          },
+          "controls": {
+            "name": "Allowed controls"
+          },
+          "volume_mode": {
+            "name": "Volume control"
+          },
+          "pending_requests": {
+            "name": "Waiting for the TV"
+          },
+          "cec_connected": {
+            "name": "HDMI-CEC connected"
+          },
+          "tv_power": {
+            "name": "TV power"
+          },
+          "tv_active_source": {
+            "name": "TV shows this input"
+          }
+        }
+      },
+      "cast_queue": {
+        "name": "Couchloom Cast queue"
       }
     },
     "switch": {
@@ -750,6 +829,48 @@
     "cancel_assistant": {
       "name": "Stop assistant",
       "description": "Stops listening or answering on the television."
+    },
+    "cast_send": {
+      "name": "Cast a link",
+      "description": "Sends a link to Couchloom Cast on the television. The television's owner decides whether it plays at once, asks on the TV or joins the queue.",
+      "fields": {
+        "url": {
+          "name": "Link",
+          "description": "An http or https link, for example a YouTube video."
+        },
+        "action": {
+          "name": "Action",
+          "description": "Ask on the TV (default) or play now, if the owner allows it."
+        },
+        "start_time": {
+          "name": "Start at",
+          "description": "Seconds from the start, when the media supports it."
+        }
+      }
+    },
+    "cast_enqueue": {
+      "name": "Add a link to the queue",
+      "description": "Adds a link to the end of Couchloom Cast's queue on the television.",
+      "fields": {
+        "url": {
+          "name": "Link",
+          "description": "An http or https link."
+        }
+      }
+    },
+    "cast_stop": {
+      "name": "Stop casting",
+      "description": "Stops what Couchloom Cast is playing, if the owner allows it."
+    },
+    "cast_control": {
+      "name": "Control casting",
+      "description": "Plays, pauses or skips what Couchloom Cast is playing, if the owner allows it.",
+      "fields": {
+        "action": {
+          "name": "Action",
+          "description": "play, pause, next or previous."
+        }
+      }
     }
   },
   "selector": {

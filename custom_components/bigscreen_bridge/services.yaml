@@ -425,3 +425,54 @@ launch_application:
       selector:
         select:
           options: ["couchside", "stremio", "flimmer", "vacuumtube"]
+cast_send:
+  target:
+    entity:
+      integration: "bigscreen_bridge"
+  fields:
+    url:
+      required: true
+      example: "https://www.youtube.com/watch?v=VIDEO_ID&t=734"
+      selector:
+        text:
+          type: "url"
+    action:
+      example: "ask"
+      selector:
+        select:
+          options: ["ask", "play_now"]
+    start_time:
+      example: 734
+      selector:
+        number:
+          min: 0
+          max: 172800
+          step: 1
+          mode: "box"
+          unit_of_measurement: "s"
+cast_enqueue:
+  target:
+    entity:
+      integration: "bigscreen_bridge"
+  fields:
+    url:
+      required: true
+      example: "https://www.youtube.com/watch?v=VIDEO_ID"
+      selector:
+        text:
+          type: "url"
+cast_stop:
+  target:
+    entity:
+      integration: "bigscreen_bridge"
+cast_control:
+  target:
+    entity:
+      integration: "bigscreen_bridge"
+  fields:
+    action:
+      required: true
+      example: "pause"
+      selector:
+        select:
+          options: ["play", "pause", "next", "previous"]
