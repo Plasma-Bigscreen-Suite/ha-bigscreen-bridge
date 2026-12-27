@@ -30,7 +30,7 @@ LAYOUT = re.compile(r"[a-z0-9_]{1,64}")  # a layout's name, known here or not
 # An image address: these ASCII characters, and `%` only as an escape. The rule is spelled out here
 # and the same in the bridge and in Glance, whose URL libraries disagree about odd addresses.
 URL_TEXT = re.compile(r"(?:[!#$&-;=?-\[\]_a-z~]|%[0-9A-Fa-f]{2}){1,1024}")
-URL_PARTS = re.compile(r"(?i:https?)://(\[[^][@/?#]*\]|[^][@:/?#]+)(?::([0-9]*))?(?:[/?#].*)?")
+URL_PARTS = re.compile(r"(?i:https?)://(\[[^][@/?#%]*\]|[^][@:/?#]+)(?::([0-9]*))?(?:[/?#].*)?")
 HOST_LABEL = re.compile(r"(?!-)[A-Za-z0-9_-]{1,63}(?<!-)")  # one part of a host name
 
 
@@ -47,7 +47,10 @@ def _text(high, low=1):
 
 
 def _valid_host(host):
-    """Whether `host` is a name or an IP address; an IPv6 address is in brackets."""
+    """Whether `host` is a name (of 253 characters with its final dot) or an IP address.
+
+    An IPv6 address is in brackets. It has no zone (`%eth0`): URL_PARTS lets no `%` in there.
+    """
     labels = host.removesuffix(".").split(".")
     if not host.startswith("[") and not labels[-1].isdecimal():
         return len(host) <= 253 and all(map(HOST_LABEL.fullmatch, labels))
