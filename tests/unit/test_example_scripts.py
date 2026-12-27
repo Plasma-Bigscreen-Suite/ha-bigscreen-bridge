@@ -10,6 +10,9 @@ import pytest
 import yaml
 from jinja2 import Environment, meta
 
+JINJA = Environment()
+# Home Assistant's filters; no argument can stand in for a filter.
+JINJA.filters.update(dict.fromkeys(("device_entities", "device_id"), str))
 SCRIPTS = yaml.safe_load((Path(__file__).parents[2] / "examples" / "scripts.yaml").read_text())
 # What Home Assistant's templates have by themselves; every one of these is called, and an argument
 # of the same name is no function, so it can only make the script fail.
@@ -35,7 +38,7 @@ def read(value):
         return set().union(*map(read, value))
     if not isinstance(value, str):
         return set()
-    return meta.find_undeclared_variables(Environment().parse(value)) - GLOBALS
+    return meta.find_undeclared_variables(JINJA.parse(value)) - GLOBALS
 
 
 def undeclared(steps, known):

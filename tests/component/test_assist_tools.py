@@ -393,6 +393,91 @@ async def test_display_turns_the_screen_on_and_off(hass, hass_admin_user, fake_b
     assert "not power off" in SCRIPTS["couchloom_tv_display"]["description"]
 
 
+async def test_a_screen_with_nothing_playing_is_on(hass, hass_admin_user, fake_bridge, tv):
+    """The player entity's state is about playback: only the bridge says how the display is."""
+    await push(hass, fake_bridge, tv, now_playing=None, active_app=None)
+    assert hass.states.get(entity_id(hass, "media_player", "active")).state == "off"
+    api = await assist_api(hass, hass_admin_user, "couchloom_tv_display")
+    assert (await call(api, "couchloom_tv_display", display="on"))["status"] == "ok"
+    # A new name for the entities changes nothing: they are found through the device.
+    registry = er.async_get(hass)
+    for key, domain in (("display", "binary_sensor"), ("active", "media_player")):
+        registry.async_update_entity(entity_id(hass, domain, key), new_entity_id=f"{domain}.renamed")
+    await hass.async_block_till_done()
+    found = await call(api, "couchloom_tv_display", display="off")
+    assert (found["status"], found["display"]) == ("ok", "off")
+
+
+@pytest.mark.parametrize("display", ["on", "off"])
+async def test_a_screen_that_stays_as_it_was_is_only_requested(
+    hass, hass_admin_user, fake_bridge, tv, display
+):
+    was = "off" if display == "on" else "on"
+    fake_bridge.state["power"]["display"]["display_on"] = was == "on"
+    await tv.runtime_data.async_refresh()
+    fake_bridge.results[f"screen_{display}"] = {}  # says yes, does nothing
+    api = await assist_api(hass, hass_admin_user, "couchloom_tv_display")
+    asking = hass.async_create_task(call(api, "couchloom_tv_display", display=display))
+    found = await until_answered(hass, asking)
+    assert (found["status"], found["display"]) == ("requested", was)
+    assert [c["command"] for c in fake_bridge.commands].count(f"screen_{display}") == 1
+
+
+@pytest.mark.parametrize("why", ["unknown", "disabled", "lost"])
+@pytest.mark.parametrize("display", ["on", "off"])
+async def test_an_unread_screen_is_not_guessed(hass, hass_admin_user, fake_bridge, tv, display, why):
+    if why == "disabled":
+        er.async_get(hass).async_update_entity(
+            entity_id(hass, "binary_sensor", "display"), disabled_by=er.RegistryEntryDisabler.USER
+        )
+        await hass.async_block_till_done()
+
+    async def answer(request):
+        if why == "unknown":
+            await fake_bridge.push(power={"display": {}, "capabilities": ["screen_on", "screen_off"]})
+        if why == "lost":
+            asyncio.get_running_loop().call_later(0.05, lambda: hass.async_create_task(fake_bridge.stop()))
+        return {}
+
+    fake_bridge.results[f"screen_{display}"] = answer
+    was = "off" if display == "on" else "on"
+    fake_bridge.state["power"]["display"]["display_on"] = was == "on"
+    await tv.runtime_data.async_refresh()
+    api = await assist_api(hass, hass_admin_user, "couchloom_tv_display")
+    asking = hass.async_create_task(call(api, "couchloom_tv_display", display=display))
+    if why == "lost":
+        await fake_bridge.until_disconnected()
+    found = await until_answered(hass, asking)
+    assert (found["status"], found["display"]) == ("requested", None)
+
+
+@pytest.mark.parametrize("display", ["toggle", "ON", "", 0, None, ["off"]])
+async def test_a_display_value_that_is_neither_on_nor_off_sends_nothing(
+    hass, hass_admin_user, fake_bridge, tv, display
+):
+    """A tool checks its arguments, but a caller of the script itself is not held to its options."""
+    await assist_api(hass, hass_admin_user, "couchloom_tv_display")
+    before = len(fake_bridge.commands)
+    found = await hass.services.async_call(
+        "script", "couchloom_tv_display", {"display": display}, blocking=True, return_response=True
+    )
+    assert (found["status"], found["code"]) == ("error", "invalid_display")
+    found = await hass.services.async_call(
+        "script", "couchloom_tv_display", {}, blocking=True, return_response=True
+    )
+    assert found["code"] == "invalid_display"
+    assert len(fake_bridge.commands) == before
+
+
+async def test_a_display_value_without_quotes_still_works(hass, hass_admin_user, fake_bridge, tv):
+    await assist_api(hass, hass_admin_user, "couchloom_tv_display")
+    for display, name in ((False, "off"), (True, "on")):
+        found = await hass.services.async_call(
+            "script", "couchloom_tv_display", {"display": display}, blocking=True, return_response=True
+        )
+        assert (found["status"], found["display"]) == ("ok", name)
+
+
 @pytest.mark.parametrize(("command", "state"), [("pause", "paused"), ("play", "playing"), ("stop", "idle")])
 async def test_playback_answers_the_state_read_back(hass, hass_admin_user, fake_bridge, tv, command, state):
     api = await assist_api(hass, hass_admin_user, "couchloom_tv_playback")

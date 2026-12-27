@@ -295,6 +295,17 @@ couchloom_tv_display:
       selector:
         area: {}
   sequence:
+    # `on` and `off` without quotes arrive as true and false. Anything else is refused, not guessed.
+    - variables:
+        wanted: >-
+          {{ {'on': 'on', 'True': 'on', 'true': 'on', 'off': 'off', 'False': 'off', 'false': 'off'}.get(
+             display | default('') | string, 'neither') }}
+    - if: "{{ wanted == 'neither' }}"
+      then:
+        - variables:
+            result: "{{ {'status': 'error', 'code': 'invalid_display'} }}"
+        - stop: ""
+          response_variable: result
     - action: bigscreen_bridge.get_context
       data: "{{ {'area_id': area} if area is defined else {} }}"
       response_variable: tv
@@ -317,15 +328,30 @@ couchloom_tv_display:
             result: "{{ {'status': 'error', 'code': 'player_not_found', 'tv': tv.tv} }}"
         - stop: ""
           response_variable: result
-    - action: "media_player.turn_{{ 'on' if display in ('on', true) else 'off' }}"
+    - action: "media_player.turn_{{ wanted }}"
       target:
         entity_id: "{{ player }}"
-    - wait_template: "{{ is_state(player, 'off') != (display in ('on', true)) }}"
-      timeout: 5
+    # Read back what the TV reports about its display, for five seconds at most: the Display sensor
+    # of the same device. The state of the player entity is about playback and does not tell.
+    - repeat:
+        sequence:
+          - variables:
+              shown: >-
+                {% set ns = namespace(shown=none) %}
+                {% for id in player | device_id | device_entities if id.startswith('binary_sensor.')
+                   and is_state_attr(id, 'device_class', 'power') and has_value(id) %}
+                {% set ns.shown = states(id) %}
+                {% endfor %}
+                {{ ns.shown }}
+              done: "{{ shown == wanted }}"
+          - if: "{{ not done }}"
+            then:
+              - delay:
+                  milliseconds: 500
+        until: "{{ done or repeat.index >= 10 }}"
     - variables:
         result: >-
-          {{ {'status': 'ok' if wait.completed else 'requested', 'tv': tv.tv,
-              'display': 'off' if is_state(player, 'off') else 'on'} }}
+          {{ {'status': 'ok' if done else 'requested', 'tv': tv.tv, 'display': shown} }}
     - stop: ""
       response_variable: result
 
