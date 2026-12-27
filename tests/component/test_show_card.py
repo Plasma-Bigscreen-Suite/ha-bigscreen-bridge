@@ -333,7 +333,19 @@ async def test_a_refused_camera_is_a_result(
     assert len(fake_bridge.commands) == 1
 
 
-@pytest.mark.parametrize("missing", ["camera.replace_me_1", "camera.Front-Door", "front_door", None])
+@pytest.mark.parametrize(
+    "missing",
+    [
+        "camera.replace_me_1",
+        "camera.Front-Door",
+        "camera._door",
+        "camera.door_",
+        "camera.front__door",
+        "camera.",
+        "front_door",
+        None,
+    ],
+)
 async def test_a_camera_that_does_not_exist_is_a_result(
     hass, hass_admin_user, fake_bridge, tv, monkeypatch, missing
 ):
@@ -343,6 +355,28 @@ async def test_a_camera_that_does_not_exist_is_a_result(
     found = await call(api, "couchloom_show_camera", camera="Front door")
     assert found == {"status": "error", "code": "camera_not_found", "tv": "Living room TV"}
     assert fake_bridge.commands == []
+
+
+async def test_numbers_are_shown_as_text_by_the_scripts(hass, hass_admin_user, fake_bridge, tv):
+    """A card takes only text, and what an agent says or an owner names can look like a number."""
+    api = await assist_api(hass, hass_admin_user, "couchloom_show_answer")
+    items = [{"label": 1979, "detail": 5}, {"label": "1980", "detail": "6"}]
+    found = await call(api, "couchloom_show_answer", title=1979, layout="list", items=items, text="42")
+    assert found["status"] == "shown"
+    content = fake_bridge.commands[-1]["content"]
+    assert (content["title"], content["summary"]) == ("1979", "42")
+    assert content["items"] == [{"label": "1979", "detail": "5"}, {"label": "1980", "detail": "6"}]
+    await call(api, "couchloom_show_answer", title="1979", text="1980")
+    assert fake_bridge.commands[-1]["content"]["items"] == [{"text": "1980"}]
+
+
+async def test_climate_zones_named_by_a_number(hass, hass_admin_user, fake_bridge, tv, monkeypatch):
+    monkeypatch.setitem(OWN, "Upstairs: climate", "1: climate")
+    monkeypatch.setitem(OWN, "Downstairs: climate", "2: climate")
+    api = await assist_api(hass, hass_admin_user, "couchloom_climate_card")
+    found = await call(api, "couchloom_climate_card")
+    assert found["status"] == "shown"
+    assert fake_bridge.commands[-1]["content"]["columns"] == ["1", "2"]
 
 
 async def test_camera_script_ignores_a_camera_list_from_the_caller(

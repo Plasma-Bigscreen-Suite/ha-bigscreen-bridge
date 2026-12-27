@@ -387,12 +387,21 @@ async def test_a_song_that_was_already_playing_must_start_again(
     assert (await asking)["status"] == status
 
 
-@pytest.mark.parametrize("error", [RuntimeError("client library"), TimeoutError(), ServiceNotFound("a", "b")])
+@pytest.mark.parametrize("error", [RuntimeError("client library"), ServiceNotFound("a", "b")])
 async def test_music_that_fails_in_any_way_is_a_result(hass, fake_bridge, tv, music, error):
     music.reply["tracks"], music.starts = [TRACK], error
     (row,) = (await find(hass, "giorgio", "track"))["results"]
     found = await act(hass, "play_reference", ref=row["ref"])
     assert (found["status"], found["code"]) == ("error", "music_failed")
+    assert len(music.plays) == 1 and fake_bridge.commands == []
+
+
+async def test_music_that_does_not_answer_in_time_may_play(hass, fake_bridge, tv, music):
+    """It was sent, and nobody knows what became of it."""
+    music.reply["tracks"], music.starts = [TRACK], TimeoutError()
+    (row,) = (await find(hass, "giorgio", "track"))["results"]
+    found = await act(hass, "play_reference", ref=row["ref"])
+    assert (found["status"], found["code"]) == ("requested", "unconfirmed")
     assert len(music.plays) == 1 and fake_bridge.commands == []
 
 

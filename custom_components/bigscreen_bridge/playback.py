@@ -134,6 +134,8 @@ async def _open_music(hass, coordinator, target, context):
                 blocking=True,
                 context=context,
             )
+        except TimeoutError:  # sent, and nobody knows what became of it
+            return _answer("requested", "unconfirmed", target)
         except Exception as exc:  # also the errors of Music Assistant's client library
             _LOGGER.debug("Music Assistant could not play: %s", type(exc).__name__)
             return _answer("error", "music_failed", target)

@@ -692,11 +692,11 @@ couchloom_climate_card:
     - action: bigscreen_bridge.show_card
       data: >-
         {{ dict({'card': {'layout': 'comparison', 'title': 'Climate',
-                          'columns': zones.keys() | list, 'items': rows}},
+                          'columns': zones.keys() | map('string') | list, 'items': rows}},
                 **({'area_id': area} if area is defined else {})) }}
       response_variable: card
     - variables:
-        result: "{{ dict(card, zones=zones.keys() | list, rows=rows) }}"
+        result: "{{ dict(card, zones=zones.keys() | map('string') | list, rows=rows) }}"
     - stop: ""
       response_variable: result
 
@@ -743,7 +743,7 @@ couchloom_show_camera:
           response_variable: tv
     # What is no entity id at all. The action itself answers this code for a camera that does not exist.
     - if: >-
-        {{ cameras[camera] | string is not match('camera\.[a-z0-9_]+\Z', true) }}
+        {{ cameras[camera] | string is not match('camera\.(?!_)(?!.*__)[a-z0-9_]+(?<!_)\Z', true) }}
       then:
         - variables:
             result: "{{ {'status': 'error', 'code': 'camera_not_found', 'tv': tv.tv} }}"

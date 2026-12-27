@@ -67,7 +67,8 @@ measured today.
 | `error`, `invalid_change` | the volume can only be changed `up` or `down`; nothing was sent |
 | `error` or `search_opened`, `lookup_timeout` | the lookup took longer than 45 seconds and was given up |
 | `error`, `play_timeout` | the result could not be checked within 45 seconds; nothing was played, and its reference is used up |
-| `requested`, `unconfirmed` | sent, but the television did not answer, at most 45 seconds after the call; it may play |
+| `error`, `music_failed` | Music Assistant could not play it |
+| `requested`, `unconfirmed` | sent, but the television or Music Assistant did not answer, at most 45 seconds after the call; it may play |
 | `{}` | the call was not carried out |
 
 `display` is `null` when the television does not report its display or its Display sensor is disabled.
@@ -97,6 +98,8 @@ Otherwise the answer is `requested`, always so for a channel that is already on 
 Cards (`show_card`) need a bridge and a Glance that offer them; otherwise the answer is `unavailable`
 with `glance_absent`, `cards_unsupported` or `layout_unsupported`, and nothing is sent. A card is
 plain text, numbers and pictures: markup, addresses and actions in it are refused or shown as text.
+Every text must be text: a number or `true` is refused. Home Assistant turns a template that gives `1979` into
+a number, so in a script of your own build the whole card in one template, as `couchloom_show_answer` does.
 `couchloom_show_answer` shows the first 24 rows of a longer answer and then adds `truncated: true`.
 The built-in cards are in the language set for Home Assistant where this integration is translated.
 
