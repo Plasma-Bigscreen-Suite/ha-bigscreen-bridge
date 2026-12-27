@@ -2,26 +2,36 @@
 
 A card is data only: plain text, numbers, artwork addresses and opaque references. Any other key
 is refused here, by the bridge and by Glance, so a card can carry no action, script or markup.
+
+The built-in cards take their fixed text as `words`: the options of `selector.card_text` in the
+translations, by key.
 """
 
+import ipaddress
+import json
 import math
+import re
 
 import voluptuous as vol
-from homeassistant.helpers import config_validation as cv
 from homeassistant.util import dt as dt_util
 
 from .client import compact
 from .context import build_context, clean, finite
 from .entity import APP_NAMES
 from .references import Refused
-from .validation import number, pattern, text, url
+from .validation import number, pattern, text
 
 LIMIT = 12000  # bytes of a card as compact UTF-8 JSON
 SCHEMA = 1
 SHORTEST = 5  # seconds: the least a card with references may live
 FEATURE = "cards"  # in the snapshot's `features`: the bridge forwards cards
 UNAVAILABLE = ("glance_absent", "cards_unsupported", "layout_unsupported", "nothing_playing")
-UNKNOWN = "Unknown"
+LAYOUT = re.compile(r"[a-z0-9_]{1,64}")  # a layout's name, known here or not
+# An image address: these ASCII characters, and `%` only as an escape. The rule is spelled out here
+# and the same in the bridge and in Glance, whose URL libraries disagree about odd addresses.
+URL_TEXT = re.compile(r"(?:[!#$&-;=?-\[\]_a-z~]|%[0-9A-Fa-f]{2}){1,1024}")
+URL_PARTS = re.compile(r"(?i:https?)://(\[[^][@/?#]*\]|[^][@:/?#]+)(?::([0-9]{1,5}))?(?:[/?#].*)?")
+HOST_LABEL = re.compile(r"(?!-)[A-Za-z0-9_-]{1,63}(?<!-)")  # one part of a host name
 
 
 def _sendable(value):
@@ -36,8 +46,29 @@ def _text(high, low=1):
     return vol.All(text(low, high), _sendable, vol.Match(r"^[^\x80-\x9f]*\Z"))
 
 
+def _valid_host(host):
+    """Whether `host` is a name or an IP address; an IPv6 address is in brackets."""
+    labels = host.removesuffix(".").split(".")
+    if not host.startswith("[") and not labels[-1].isdecimal():
+        return len(host) <= 253 and all(map(HOST_LABEL.fullmatch, labels))
+    try:
+        address = ipaddress.ip_address(host.strip("[]"))
+    except ValueError:
+        return False
+    return (address.version == 6) == host.startswith("[")
+
+
+def _image(value):
+    """The address of a picture, unchanged; it says nothing about whether the television trusts it."""
+    parts = isinstance(value, str) and URL_TEXT.fullmatch(value) and URL_PARTS.fullmatch(value)
+    if not parts or len(value) > 1024 or not _valid_host(parts[1]):
+        raise vol.Invalid("expected an http(s) address without credentials, at most 1024 characters")
+    if parts[2] is not None and not 1 <= int(parts[2]) <= 65535:
+        raise vol.Invalid("expected a port from 1 to 65535")
+    return value
+
+
 REF = pattern(r"[A-Za-z0-9_-]{22}")
-IMAGE = vol.All(cv.string, _sendable, url, vol.Length(max=1024))
 _LABEL, _DETAIL = vol.Required("label"), vol.Optional("detail")
 # layout -> (one item, the most items, the default page size)
 LAYOUTS = {
@@ -49,7 +80,7 @@ LAYOUTS = {
     ),
     "list": ({_LABEL: _text(120), _DETAIL: _text(160), vol.Optional("ref"): REF}, 24, 6),
     "poster_grid": (
-        {_LABEL: _text(120), _DETAIL: _text(80), vol.Optional("image"): IMAGE, vol.Optional("ref"): REF},
+        {_LABEL: _text(120), _DETAIL: _text(80), vol.Optional("image"): _image, vol.Optional("ref"): REF},
         12,
         6,
     ),
@@ -60,7 +91,7 @@ LAYOUTS = {
 _BASE = vol.Schema(
     {
         vol.Optional("schema"): number(SCHEMA, SCHEMA, integer=True),
-        vol.Required("layout"): vol.In(list(LAYOUTS)),
+        vol.Required("layout"): str,
         vol.Required("title"): _text(200),
         vol.Optional("summary"): _text(500),
         vol.Optional("state"): vol.In(["ready", "empty", "offline", "error"]),
@@ -97,12 +128,44 @@ def _whole_card(card):
     return {**card, "items": items} if "items" in card else card
 
 
-CARD = vol.Schema(vol.All(_BASE, _whole_card))
+def _content(card):
+    return {"type": "card", "schema": SCHEMA, **card}
+
+
+def _judged(card):
+    """`card` when it can be checked here, else a Refused with the code of the answer.
+
+    In the contract's order: the schema, the layout, the size. The rest of a card of another version
+    cannot be judged, so it must not be called malformed.
+    """
+    if not isinstance(card, dict):
+        raise vol.Invalid("expected a card")
+    if "schema" in card and number(-math.inf, math.inf, integer=True)(card["schema"]) != SCHEMA:
+        return Refused("cards_unsupported")
+    layout = card.get("layout")
+    if not isinstance(layout, str) or not LAYOUT.fullmatch(layout):
+        raise vol.Invalid("expected the name of a layout")
+    if layout not in LAYOUTS:
+        return Refused("layout_unsupported")
+    try:
+        text_ = json.dumps(_content(card), ensure_ascii=False, separators=(",", ":"))
+    except (RecursionError, TypeError, ValueError):
+        return card  # it holds something that is not plain JSON, such as a date: the schema decides
+    return Refused("card_too_large") if len(text_.encode(errors="surrogatepass")) > LIMIT else card
+
+
+def _checked(card):
+    return card if isinstance(card, Refused) else _WHOLE(card)
+
+
+_WHOLE = vol.Schema(vol.All(_BASE, _whole_card))
+# The card, or the Refused to answer with: this version cannot check it, or it is too large.
+CARD = vol.Schema(vol.All(_judged, _checked))
 
 
 def encode(card):
     """The content object Glance takes; Refused when it is too large."""
-    content = {"type": "card", "schema": SCHEMA, **card}
+    content = _content(card)
     if len(compact(content).encode()) > LIMIT:
         raise Refused("card_too_large")
     return content
@@ -124,8 +187,8 @@ def supported(data, layout):
     return None if layout in (glance.get("card_layouts") or []) else "layout_unsupported"
 
 
-def _row(label, value):
-    return {"label": label, "value": clean(value, 120) or UNKNOWN}
+def _row(label, value, words):
+    return {"label": clean(label, 64), "value": clean(value, 120) or words["unknown"]}
 
 
 def _clock(seconds):
@@ -154,40 +217,40 @@ def _music(state):
     }
 
 
-def now_playing_card(data, music_state):
+def now_playing_card(data, music_state, words):
     """What plays now, or None. `music_state`: Music Assistant's player for Couchside, if any."""
     playing = build_context(data)["now_playing"] or {}
     if music_state is not None and (playing.get("app") or data.get("active_app")) == "couchside":
         playing = _music(music_state)
     if playing.get("state") not in ("playing", "paused", "buffering"):
         return None
-    items = [_row("Title", playing["title"])]
-    items += [
-        _row(label, playing[key])
-        for label, key in (("Artist", "artist"), ("Album", "album"), ("Channel", "channel"))
-        if playing.get(key)
-    ]
+    rows = [("title", playing["title"])]
+    rows += [(key, playing[key]) for key in ("artist", "album", "channel") if playing.get(key)]
     if playing.get("season") is not None and playing.get("episode") is not None:
-        items.append(_row("Episode", f"S{playing['season']} E{playing['episode']}"))
+        rows.append(("episode", _episode(playing, words)))
     if playing["position"] is not None:
-        length = f" of {_clock(playing['duration'])}" if playing["duration"] else ""
-        items.append(_row("Position", _clock(playing["position"]) + length))
-    items.append(_row("State", playing["state"].capitalize()))
-    return {"layout": "key_value", "title": "Now playing", "items": items}
+        position = _clock(playing["position"])
+        if playing["duration"]:
+            position = words["position_of"].format(position=position, duration=_clock(playing["duration"]))
+        rows.append(("position", position))
+    rows.append(("state", words[playing["state"]]))
+    items = [_row(words[key], value, words) for key, value in rows]
+    return {"layout": "key_value", "title": words["now_playing"], "items": items}
 
 
-_KINDS = {"movie": "Film", "series": "Series", "episode": "Episode", "youtube": "YouTube"}
+def _episode(facts, words):
+    return words["episode_number"].format(season=facts["season"], episode=facts["episode"])
 
 
-def results_card(rows, expires):
+def results_card(rows, expires, words):
     """The results of a lookup to choose from, numbered as they were returned and said aloud."""
     items = []
     for number_, (ref, target) in enumerate(rows, 1):
         facts = target.facts
         details = [str(facts[key]) for key in ("year", "artist", "channel") if facts.get(key)]
         if facts.get("season") and facts.get("episode"):
-            details.append(f"S{facts['season']} E{facts['episode']}")
-        details.append(_KINDS[target.kind])
+            details.append(_episode(facts, words))
+        details.append(words[target.kind])
         items.append(
             {
                 "label": clean(f"{facts.get('position', number_)}. {target.title}", 120),
@@ -195,16 +258,18 @@ def results_card(rows, expires):
                 "ref": ref,
             }
         )
-    return {"layout": "list", "title": "Choose one", "items": items, "expires": expires}
+    return {"layout": "list", "title": words["choose_one"], "items": items, "expires": expires}
 
 
-def _yes_no(value):
-    return UNKNOWN if value is None else "Yes" if value else "No"
+def _yes_no(value, words):
+    return words["unknown" if value is None else "yes" if value else "no"]
 
 
-def _owner(value):
+def _owner(value, words):
     """A readable name for who holds an interruption: `org.bigscreen.Assist`, `home_assistant`."""
-    name = (value or UNKNOWN).rpartition(".")[2].replace("_", " ")
+    if not value:
+        return words["unknown"]
+    name = value.rpartition(".")[2].replace("_", " ")
     return name.title() if name.islower() else name
 
 
@@ -214,28 +279,27 @@ def _player(value):
     return APP_NAMES.get(name, name)
 
 
-def audio_card(context):
-    """Who has the TV's sound; "Unknown" for everything that is not measured."""
+def audio_card(context, words):
+    """Who has the TV's sound; "unknown" for everything that is not measured."""
     audio = context["audio"]
     held = audio["interruptions"]
     if held is None:
-        owners = released = UNKNOWN
+        owners = released = words["unknown"]
     else:
-        owners = ", ".join(dict.fromkeys(_owner(row["owner"]) for row in held)) or "Nobody"
+        owners = ", ".join(dict.fromkeys(_owner(row["owner"], words) for row in held)) or words["nobody"]
         let_go = {}
         for row in held:
             let_go.update(row.get("released", {}))
-        released = ", ".join(f"{_player(p)}: {'yes' if ok else 'no'}" for p, ok in let_go.items())
-        released = released or "Not requested"
-    return {
-        "layout": "key_value",
-        "title": "TV sound",
-        "items": [
-            _row("Sound output open", _yes_no(audio["audio_open"])),
-            _row("Held by", owners),
-            _row("Released", released),
-            _row("Soundtrack format", audio["codec"]),
-            _row("Passthrough configured", _yes_no(audio["passthrough_configured"])),
-            _row("Receiver decoding", audio["receiver_decoding"]),
-        ],
-    }
+        said = {True: words["released_yes"], False: words["released_no"]}
+        released = ", ".join(said[ok].format(player=_player(p)) for p, ok in let_go.items())
+        released = released or words["not_requested"]
+    rows = (
+        ("sound_open", _yes_no(audio["audio_open"], words)),
+        ("held_by", owners),
+        ("released", released),
+        ("codec", audio["codec"]),
+        ("passthrough", _yes_no(audio["passthrough_configured"], words)),
+        ("receiver_decoding", audio["receiver_decoding"]),
+    )
+    items = [_row(words[key], value, words) for key, value in rows]
+    return {"layout": "key_value", "title": words["tv_sound"], "items": items}

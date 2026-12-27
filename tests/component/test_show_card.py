@@ -6,10 +6,12 @@ import logging
 import pytest
 import voluptuous as vol
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import translation
 
 from custom_components.bigscreen_bridge.cards import LIMIT, encode
 from custom_components.bigscreen_bridge.client import compact
 from custom_components.bigscreen_bridge.const import DOMAIN
+from custom_components.bigscreen_bridge.references import Target, store
 
 from ..fake_bridge import MAX_MESSAGE, Failure
 from ..snapshots import cards_state, dune, minimal_card, playing
@@ -305,6 +307,93 @@ async def test_camera_script_opens_the_fullscreen_camera(
         assert "Front door" in found["cameras"]
     assert fake_bridge.commands == []
     assert "authSig" not in json.dumps(found)
+
+
+@pytest.mark.parametrize(
+    ("card", "code", "status"),
+    [
+        ({**TEXT, "layout": "gauge"}, "layout_unsupported", "unavailable"),
+        # Judged before the rest, which only a newer version could judge.
+        ({"layout": "gauge", "needle": 5}, "layout_unsupported", "unavailable"),
+        ({**TEXT, "schema": 2}, "cards_unsupported", "unavailable"),
+        ({"schema": 2.0, "layout": ["?"]}, "cards_unsupported", "unavailable"),
+        ({**TEXT, "extra": "x" * LIMIT}, "card_too_large", "error"),
+    ],
+)
+async def test_a_card_this_version_does_not_know_is_an_answer(hass, fake_bridge, tv, card, code, status):
+    fake_bridge.state["components"]["glance"]["card_layouts"].append("gauge")  # even if Glance has it
+    await refresh(tv, fake_bridge, lambda state: None)
+    found = await show(hass, card=card)
+    assert (found["status"], found["code"], found["overlay_id"]) == (status, code, None)
+    assert fake_bridge.commands == []
+
+
+@pytest.mark.parametrize("given", [{}, {"schema": 1}, {"schema": 1.0}])
+async def test_the_schema_is_always_sent(hass, fake_bridge, tv, given):
+    await show(hass, card={**TEXT, **given})
+    await show(hass, builtin="now_playing")
+    for command in fake_bridge.commands:
+        assert command["content"]["schema"] == 1 and type(command["content"]["schema"]) is int
+    assert '"schema":1,' in fake_bridge.frames[-1]
+
+
+GERMAN = {
+    "now_playing": "Aktuelle Wiedergabe",
+    "title": "Titel",
+    "position": "Stelle",
+    "position_of": "{position} von {duration}",
+    "state": "Zustand",
+    "playing": "Läuft",
+    "tv_sound": "Fernsehton",
+    "sound_open": "Tonausgabe offen",
+    "yes": "Ja",
+    "unknown": "Unbekannt",
+    "choose_one": "Bitte wählen",
+    "movie": "Spielfilm",
+}
+
+
+@pytest.fixture
+def german(hass, monkeypatch):
+    """Home Assistant in German, with a German file for this integration that is not complete."""
+    load = translation._load_translations_files_by_language
+
+    def loaded(files):
+        found = load({language: names for language, names in files.items() if language != "de"})
+        if "de" in files:
+            found["de"] = {DOMAIN: {"selector": {"card_text": {"options": GERMAN}}}}
+        return found
+
+    monkeypatch.setattr(translation, "_load_translations_files_by_language", loaded)
+    hass.config.language = "de"
+
+
+async def test_builtin_cards_are_in_home_assistants_language(hass, german, fake_bridge, tv):
+    await show(hass, builtin="now_playing")
+    content = fake_bridge.commands[-1]["content"]
+    assert content["title"] == "Aktuelle Wiedergabe"
+    assert content["items"] == [
+        {"label": "Titel", "value": "Dune"},
+        {"label": "Stelle", "value": "12:05 von 2:35:00"},
+        {"label": "Zustand", "value": "Läuft"},
+    ]
+    await show(hass, builtin="audio_diagnostics")
+    content = fake_bridge.commands[-1]["content"]
+    assert content["title"] == "Fernsehton"
+    assert content["items"][:2] == [
+        {"label": "Tonausgabe offen", "value": "Ja"},
+        {"label": "Held by", "value": "Unbekannt"},  # not translated: English
+    ]
+    target = Target("stremio", "movie", "tt1160419", "Dune", "movie", {})
+    result_set, _ = store(hass).issue(tv.entry_id, None, [target])
+    await show(hass, builtin="media_results", result_set=result_set)
+    content = fake_bridge.commands[-1]["content"]
+    assert (content["title"], content["items"][0]["detail"]) == ("Bitte wählen", "Spielfilm")
+
+
+async def test_a_card_given_by_the_caller_is_not_translated(hass, german, fake_bridge, tv):
+    await show(hass, card={**TEXT, "title": "Title"})
+    assert fake_bridge.commands[-1]["content"]["title"] == "Title"
 
 
 async def test_every_minimal_layout_is_shown(hass, fake_bridge, tv):

@@ -1,19 +1,20 @@
 """Cards as Glance takes them: the schema, the byte limit, and the cards built here."""
 
 import json
+from datetime import date
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 import voluptuous as vol
 from homeassistant.util import dt as dt_util
 
+from custom_components.bigscreen_bridge import cards
 from custom_components.bigscreen_bridge.cards import (
     CARD,
     LIMIT,
     Refused,
-    audio_card,
     encode,
-    now_playing_card,
     pages,
     supported,
 )
@@ -22,7 +23,17 @@ from custom_components.bigscreen_bridge.context import build_context
 from ..snapshots import CARD_LAYOUTS, INTERRUPTION, app, cards_state, dune, minimal_card, playing, snapshot
 
 REF = "a" * 22
+STRINGS = Path(__file__).parents[2] / "custom_components" / "bigscreen_bridge" / "strings.json"
+WORDS = json.loads(STRINGS.read_text())["selector"].get("card_text", {}).get("options", {})
 IMAGE = "https://example.com/poster.jpg"
+
+
+def now_playing_card(data, music):
+    return cards.now_playing_card(data, music, WORDS)
+
+
+def audio_card(context):
+    return cards.audio_card(context, WORDS)
 
 
 def rows(card):
@@ -73,8 +84,15 @@ def with_item(layout, **changes):
         {**minimal_card("text"), "title": "half\ud800"},
         {"layout": "text", "items": [{"text": "no title"}]},
         {**minimal_card("text"), "summary": "x" * 501},
-        {**minimal_card("text"), "schema": 2},
-        {**minimal_card("text"), "layout": "html"},
+        *(
+            {**minimal_card("text"), "schema": schema}
+            for schema in (True, "1", None, [1], {}, 1.5, float("nan"), float("inf"))
+        ),
+        *(
+            {**minimal_card("text"), "layout": layout}
+            for layout in (5, None, [], "", "a-b", "Text", "x" * 65)
+        ),
+        "not a card",
         {**minimal_card("text"), "items": []},
         {**minimal_card("text"), "items": [{"text": "x"}] * 25},
         {**minimal_card("poster_grid"), "items": [{"label": "x"}] * 13},
@@ -108,6 +126,9 @@ def with_item(layout, **changes):
         with_item("chart", value=float("nan")),
         with_item("chart", value=float("inf")),
         with_item("chart", value="12"),
+        with_item("chart", value=1.1e308),
+        with_item("chart", value=-1.1e308),
+        with_item("chart", value=10**400),
         with_item("comparison", values=["only one"]),
         {**minimal_card("comparison"), "columns": ["one"]},
         {k: v for k, v in minimal_card("comparison").items() if k != "columns"},
@@ -128,7 +149,6 @@ def test_schema_bounds(card):
         with_item("text", text="half \ud83c"),
         with_item("list", detail="half \ud83c"),
         with_item("comparison", values=["ok", "\ud800"]),
-        with_item("poster_grid", image="https://example.com/\ud83c.jpg"),
         {**minimal_card("chart"), "unit": "\udfff"},
     ],
 )
@@ -137,14 +157,123 @@ def test_half_a_surrogate_pair_is_refused_with_a_clear_error(card):
         CARD(card)
 
 
+@pytest.mark.parametrize(
+    "image",
+    [
+        IMAGE,
+        "https://h?u=a@b",
+        "https://h#a@b",
+        "https://h/a@b",
+        "http://tv.local:8123/x.jpg",
+        "https://192.0.2.1/x",
+        "https://[2001:db8::1]:8443/x",
+        "https://my_nas/x",
+        "HTTPS://Example.com:1/x",
+        "https://h:65535",
+        "https://h/a%20b%C3%A9?c=[1]&d='e'~!$*(),;=+:_-.#f",
+        "https://example.com./x",
+        "https://example.com/" + "x" * 1004,
+    ],
+)
+def test_a_well_formed_image_address_is_taken_as_it_is(image):
+    card = with_item("poster_grid", image=image)
+    assert CARD(card) == card
+
+
+@pytest.mark.parametrize(
+    "image",
+    [
+        "https://user@example.com/x",
+        "https://user:pw@example.com?x",
+        "https://@example.com/x",
+        "https://@h/x",
+        "https://münchen.example/x",
+        "https://example.com/é",
+        "https://example.com/\ud83c.jpg",
+        "https://example.com/\U0001f3ac",
+        *(f"https://example.com/a{c}b" for c in ' "<>\\^`{|}'),
+        *(f"https://example.com/{escape}" for escape in ("%", "%2", "%zz", "a%2gb")),
+        " https://example.com/x",
+        "https://example.com/x ",
+        "https://example.com:0/x",
+        "https://example.com:/x",
+        "https://example.com:80:80/x",
+        "https://a!b/x",
+        "https://2001:db8::1/x",
+        "https://[192.0.2.1]/x",
+        "https://[]/x",
+        "https:/example.com/x",
+        "https://",
+        "https://example.com\\@evil.example/x",
+        *(f"https://example.com/a{c}b" for c in "\x00\t\n\x1f\x7f\x80\x85\x9f"),
+        "https://example.com/x\x85",
+        "https://example.com:65536/x",
+        "https://example.com:port/x",
+        "https://:443/x",
+        "https:///x",
+        "https://a..b/x",
+        "https://-a.example/x",
+        "https://a%20b/x",
+        "https://a b/x",
+        "https://" + "x" * 64 + ".example/x",
+        "https://192.0.2.999/x",
+        "https://[2001:db8::1/x",
+        "https://[2001:zz::1]/x",
+        "ftp://example.com/x",
+        "/x.jpg",
+        "https://example.com/" + "x" * 1005,
+        5,
+    ],
+)
+def test_a_malformed_image_address_is_refused(image):
+    with pytest.raises(vol.Invalid):
+        CARD(with_item("poster_grid", image=image))
+
+
+@pytest.mark.parametrize("value", [1e308, -1e308, 10**308, 0])
+def test_the_largest_chart_values(value):
+    assert CARD(with_item("chart", value=value))["items"][0]["value"] == value
+
+
+@pytest.mark.parametrize(
+    ("card", "code"),
+    [
+        ({"layout": "gauge"}, "layout_unsupported"),
+        ({"layout": "x" * 64, "anything": ["at", "all"]}, "layout_unsupported"),
+        ({**minimal_card("text"), "schema": 2}, "cards_unsupported"),
+        ({"schema": 0.0, "layout": "gauge"}, "cards_unsupported"),
+        ({**minimal_card("text"), "layout": "text", "title": "x" * 12000}, "card_too_large"),
+    ],
+)
+def test_schema_then_layout_then_size_are_judged_first(card, code):
+    found = CARD(card)
+    assert isinstance(found, Refused) and found.code == code
+
+
+def test_a_date_from_yaml_is_shown_as_text():
+    assert CARD({**minimal_card("text"), "title": date(2026, 12, 26)})["title"] == "2026-12-26"
+
+
+def test_lengths_count_characters_not_units_or_bytes():
+    film = "\U0001f3ac"  # one character, two UTF-16 units, four bytes
+    for layout, key, most in (("list", "label", 120), ("steps", "text", 400), ("key_value", "unit", 16)):
+        card = with_item(layout, **{key: film * most})
+        assert CARD(card) == card
+        with pytest.raises(vol.Invalid):
+            CARD(with_item(layout, **{key: film * (most + 1)}))
+
+
+def test_integral_numbers_are_integers():
+    found = CARD({**minimal_card("text"), "schema": 1.0, "page_size": 2.0, "expires": 60.0})
+    assert [repr(found[key]) for key in ("schema", "page_size", "expires")] == ["1", "2", "60"]
+
+
 def test_card_over_the_byte_limit_is_refused_here():
-    card = CARD(
-        {
-            "layout": "list",
-            "title": "T",
-            "items": [{"label": "\U0001f3ac" * 120, "detail": "\U0001f3ac" * 40}] * 24,
-        }
-    )
+    card = {
+        "layout": "list",
+        "title": "T",
+        "items": [{"label": "\U0001f3ac" * 120, "detail": "\U0001f3ac" * 40}] * 24,
+    }
     with pytest.raises(Refused) as caught:
         encode(card)
     assert caught.value.code == "card_too_large"

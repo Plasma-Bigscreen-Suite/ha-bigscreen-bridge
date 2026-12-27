@@ -1012,6 +1012,41 @@
         "media_results": "Results of a lookup"
       }
     },
+    "card_text": {
+      "options": {
+        "now_playing": "Now playing",
+        "title": "Title",
+        "artist": "Artist",
+        "album": "Album",
+        "channel": "Channel",
+        "episode": "Episode",
+        "episode_number": "S{season} E{episode}",
+        "position": "Position",
+        "position_of": "{position} of {duration}",
+        "state": "State",
+        "playing": "Playing",
+        "paused": "Paused",
+        "buffering": "Buffering",
+        "choose_one": "Choose one",
+        "movie": "Film",
+        "series": "Series",
+        "youtube": "YouTube",
+        "tv_sound": "TV sound",
+        "sound_open": "Sound output open",
+        "held_by": "Held by",
+        "released": "Released",
+        "released_yes": "{player}: yes",
+        "released_no": "{player}: no",
+        "codec": "Soundtrack format",
+        "passthrough": "Passthrough configured",
+        "receiver_decoding": "Receiver decoding",
+        "unknown": "Unknown",
+        "yes": "Yes",
+        "no": "No",
+        "nobody": "Nobody",
+        "not_requested": "Not requested"
+      }
+    },
     "media_kind": {
       "options": {
         "movie": "Film",

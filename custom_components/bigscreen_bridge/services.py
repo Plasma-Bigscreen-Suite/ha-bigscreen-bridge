@@ -15,6 +15,7 @@ from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.translation import async_get_translations
 
 from . import cards
 from .camera_sources import fill_sources
@@ -435,17 +436,24 @@ def _refusal(code):
     return {"status": status, "code": code, "overlay_id": None, "items": 0, "pages": 0}
 
 
-def _builtin_card(hass, coordinator, data):
+async def _card_words(hass):
+    """The fixed text of the built-in cards by key, in Home Assistant's language, else in English."""
+    found = await async_get_translations(hass, hass.config.language, "selector", [DOMAIN])
+    prefix = f"component.{DOMAIN}.selector.card_text.options."
+    return {key.removeprefix(prefix): said for key, said in found.items() if key.startswith(prefix)}
+
+
+def _builtin_card(hass, coordinator, data, words):
     if data["builtin"] == "audio_diagnostics":
-        return cards.audio_card(build_context(coordinator.data))
+        return cards.audio_card(build_context(coordinator.data), words)
     if data["builtin"] == "media_results":
         references = store(hass)
         rows = references.listing(data["result_set"], coordinator.entry.entry_id)
         expires = references.remaining(data["result_set"])
         if not rows or expires < cards.SHORTEST:
             raise cards.Refused("unknown_reference")
-        return cards.results_card(rows, expires)
-    card = cards.now_playing_card(coordinator.data, couchside_music(hass, coordinator.data))
+        return cards.results_card(rows, expires, words)
+    card = cards.now_playing_card(coordinator.data, couchside_music(hass, coordinator.data), words)
     if card is None:
         raise cards.Refused("nothing_playing")
     return card
@@ -455,7 +463,12 @@ async def _show_card(hass, coordinator, call):
     data = call.data
     default = "interactive" if data.get("builtin") == "media_results" else "passive"
     try:
-        card = data["card"] if "card" in data else _builtin_card(hass, coordinator, data)
+        if "card" in data:
+            card = data["card"]
+        else:
+            card = _builtin_card(hass, coordinator, data, await _card_words(hass))
+        if isinstance(card, cards.Refused):  # another version's card, or one that is too large
+            raise card
         if code := cards.supported(coordinator.data, card["layout"]):
             raise cards.Refused(code)
         content = cards.encode(card)
