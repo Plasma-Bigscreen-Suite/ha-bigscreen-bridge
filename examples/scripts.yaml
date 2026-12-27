@@ -394,3 +394,213 @@ couchloom_tv_seek:
         result: "{{ {'status': 'requested', 'tv': tv.tv, 'position': wanted} }}"
     - stop: ""
       response_variable: result
+
+couchloom_show_answer:
+  alias: Couchloom show answer
+  description: >-
+    Shows an answer as a card on the TV. Use it only for answers longer than three sentences or
+    when asked to show it, and say a one-sentence summary aloud. Plain text only. Use steps for
+    instructions and list for a list, both with items.
+  fields:
+    title:
+      name: Title
+      description: A short title, at most 200 characters.
+      required: true
+      selector:
+        text: {}
+    text:
+      name: Text
+      description: The answer, one paragraph per line; a short summary when there are items.
+      selector:
+        text:
+          multiline: true
+    layout:
+      name: Layout
+      description: How to show it. Leave out for paragraphs of text.
+      selector:
+        select:
+          options: [text, steps, list]
+    items:
+      name: Items
+      description: The steps or list entries in order, at most 24.
+      selector:
+        object:
+          multiple: true
+          fields:
+            label:
+              label: The step or the entry
+              required: true
+              selector:
+                text: {}
+            detail:
+              label: One more line about it
+              selector:
+                text: {}
+    area:
+      name: Room
+      description: Room of the TV. Leave out when there is one TV.
+      selector:
+        area: {}
+  sequence:
+    - variables:
+        card: >-
+          {% set layout = layout | default('text', true) %}
+          {% set words = text | default('', true) %}
+          {% set key = 'label' if layout == 'list' else 'text' %}
+          {% set ns = namespace(rows=[]) %}
+          {% if items is defined and items %}
+          {% for item in items %}
+          {% set detail = {'detail': item.detail} if layout != 'text' and item.detail else {} %}
+          {% set ns.rows = ns.rows + [dict({key: item.label | string}, **detail)] %}
+          {% endfor %}
+          {% else %}
+          {% for line in (words | wordwrap(600)).splitlines() if line | trim %}
+          {% set ns.rows = ns.rows + [{key: line | trim}] %}
+          {% endfor %}
+          {% endif %}
+          {% set summary = {'summary': words.split() | join(' ') | truncate(500)}
+             if items is defined and items and words | trim else {} %}
+          {{ dict({'layout': layout, 'title': title | string, 'items': ns.rows}, **summary) }}
+    - action: bigscreen_bridge.show_card
+      data: "{{ dict({'card': card}, **({'area_id': area} if area is defined else {})) }}"
+      response_variable: result
+    - stop: ""
+      response_variable: result
+
+couchloom_now_playing_card:
+  alias: Couchloom now playing card
+  description: >-
+    Shows a card on the TV with what is playing: title, artist or episode, position and state.
+    Use it when asked to show what is playing. To only answer the question, use the context tool.
+  fields:
+    area:
+      name: Room
+      description: Room of the TV. Leave out when there is one TV.
+      selector:
+        area: {}
+  sequence:
+    - action: bigscreen_bridge.show_card
+      data: "{{ dict({'builtin': 'now_playing'}, **({'area_id': area} if area is defined else {})) }}"
+      response_variable: result
+    - stop: ""
+      response_variable: result
+
+couchloom_audio_diagnostics:
+  alias: Couchloom audio diagnostics
+  description: >-
+    Reads who holds the TV's sound and shows it as a card on the TV. Use it for questions about
+    missing sound, passthrough or the receiver. A value that is null was not measured: say that it
+    is unknown.
+  fields:
+    area:
+      name: Room
+      description: Room of the TV. Leave out when there is one TV.
+      selector:
+        area: {}
+  sequence:
+    - action: bigscreen_bridge.get_context
+      data: "{{ {'area_id': area} if area is defined else {} }}"
+      response_variable: tv
+    - if: "{{ tv.status != 'ok' }}"
+      then:
+        - stop: ""
+          response_variable: tv
+    - action: bigscreen_bridge.show_card
+      data: >-
+        {{ dict({'builtin': 'audio_diagnostics'}, **({'area_id': area} if area is defined else {})) }}
+      response_variable: card
+    - variables:
+        result: "{{ {'status': 'ok', 'tv': tv.tv, 'audio': tv.audio, 'card': card} }}"
+    - stop: ""
+      response_variable: result
+
+couchloom_climate_card:
+  alias: Couchloom climate card
+  description: >-
+    Reads the climate zones and shows them side by side on the TV: measured temperature, target
+    and mode. Use it when asked to show or compare the zones. It changes nothing.
+  fields:
+    area:
+      name: Room
+      description: Room of the TV. Leave out when there is one TV.
+      selector:
+        area: {}
+  variables:
+    # Yours to fill in: a column title and the climate entity of each zone, two to four of them.
+    zones:
+      Upstairs: climate.upstairs
+      Downstairs: climate.downstairs
+  sequence:
+    - variables:
+        rows: >-
+          {% set ns = namespace(measured=[], target=[], mode=[]) %}
+          {% for zone in zones.values() %}
+          {% set now = state_attr(zone, 'current_temperature') %}
+          {% set goal = state_attr(zone, 'temperature') %}
+          {% set low = state_attr(zone, 'target_temp_low') %}
+          {% set high = state_attr(zone, 'target_temp_high') %}
+          {% set ns.measured = ns.measured + [now ~ '°' if is_number(now) else 'Unknown'] %}
+          {% set ns.target = ns.target + [goal ~ '°' if is_number(goal)
+             else low ~ '° to ' ~ high ~ '°' if is_number(low) and is_number(high) else 'Unknown'] %}
+          {% set ns.mode = ns.mode + [states(zone) | replace('_', ' ') | capitalize
+             if has_value(zone) else 'Unknown'] %}
+          {% endfor %}
+          {{ [{'label': 'Measured', 'values': ns.measured}, {'label': 'Target', 'values': ns.target},
+              {'label': 'Mode', 'values': ns.mode}] }}
+    - action: bigscreen_bridge.show_card
+      data: >-
+        {{ dict({'card': {'layout': 'comparison', 'title': 'Climate',
+                          'columns': zones.keys() | list, 'items': rows}},
+                **({'area_id': area} if area is defined else {})) }}
+      response_variable: card
+    - variables:
+        result: "{{ dict(card, zones=zones.keys() | list, rows=rows) }}"
+    - stop: ""
+      response_variable: result
+
+couchloom_show_camera:
+  alias: Couchloom show camera
+  description: >-
+    Opens one of the approved cameras fullscreen on the TV. Use it only when asked to see a camera.
+    Only the cameras in the list can be shown.
+  fields:
+    camera:
+      name: Camera
+      description: The camera to show.
+      required: true
+      selector:
+        select:
+          # Yours to fill in, with the same names as in `cameras` below.
+          options: [Front door, Garden]
+    area:
+      name: Room
+      description: Room of the TV. Leave out when there is one TV.
+      selector:
+        area: {}
+  variables:
+    # Yours to fill in: only these cameras can be shown.
+    cameras:
+      Front door: camera.front_door
+      Garden: camera.garden
+  sequence:
+    - if: "{{ camera not in cameras }}"
+      then:
+        - variables:
+            result: >-
+              {{ {'status': 'error', 'code': 'unknown_camera', 'cameras': cameras.keys() | list} }}
+        - stop: ""
+          response_variable: result
+    - action: bigscreen_bridge.get_context
+      data: "{{ {'area_id': area} if area is defined else {} }}"
+      response_variable: tv
+    - if: "{{ tv.status != 'ok' }}"
+      then:
+        - stop: ""
+          response_variable: tv
+    - action: bigscreen_bridge.open_experience
+      data: >-
+        {{ dict({'experience': 'camera', 'camera_entity': cameras[camera], 'presentation': 'fullscreen'},
+                **({'area_id': area} if area is defined else {})) }}
+      response_variable: result
+    - stop: ""
+      response_variable: result

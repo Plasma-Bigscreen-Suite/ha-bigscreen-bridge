@@ -1,0 +1,275 @@
+"""The `show_card` action and the scripts that use it, against the stand-in bridge."""
+
+import json
+import logging
+
+import pytest
+import voluptuous as vol
+from homeassistant.helpers import entity_registry as er
+
+from custom_components.bigscreen_bridge.const import DOMAIN
+
+from ..fake_bridge import Failure
+from ..snapshots import cards_state, dune, minimal_card, playing
+from . import setup, unload
+from .test_assist_tools import assist_api, call
+from .test_camera_picker import cameras  # noqa: F401  (a fixture)
+
+TEXT = {"layout": "text", "title": "Everest", "items": [{"text": "It is 29,032 feet high."}]}
+
+
+@pytest.fixture
+async def tv(hass, fake_bridge, entry):
+    """A television playing Dune whose Glance shows cards."""
+    fake_bridge.state = cards_state(playing(dune()))
+    fake_bridge.results["glance_show"] = {"overlay_id": "o-1"}
+    fake_bridge.results["glance_open"] = {"overlay_id": "o-2"}
+    await setup(hass, entry)
+    fake_bridge.commands.clear()
+    yield entry
+    await unload(hass, entry)
+
+
+async def show(hass, **data):
+    return await hass.services.async_call(DOMAIN, "show_card", data, blocking=True, return_response=True)
+
+
+async def test_text_card_is_sent_as_glance_show(hass, fake_bridge, tv):
+    assert await show(hass, card=TEXT) == {
+        "status": "shown",
+        "code": None,
+        "overlay_id": "o-1",
+        "items": 1,
+        "pages": 1,
+    }
+    assert fake_bridge.commands == [
+        {
+            "command": "glance_show",
+            "content": {"type": "card", "schema": 1, **TEXT},
+            "presentation": "passive",
+            "duration": 30,
+            "key": "couchloom",
+        }
+    ]
+
+
+async def test_small_answer_stays_passive_top_right(hass, fake_bridge, tv):
+    """Glance shows a request without a position at its own default, the top right corner."""
+    await show(hass, card=TEXT)
+    assert fake_bridge.commands[-1]["presentation"] == "passive"
+    assert "position" not in fake_bridge.commands[-1]
+    await show(hass, card=TEXT, position="center", presentation="fullscreen", duration=5, key="facts")
+    sent = fake_bridge.commands[-1]
+    assert [sent[key] for key in ("position", "presentation", "duration", "key")] == [
+        "center",
+        "fullscreen",
+        5,
+        "facts",
+    ]
+
+
+async def test_a_card_with_references_goes_when_they_expire(hass, fake_bridge, tv):
+    card = {**TEXT, "expires": 120, "actions": [{"label": "Play", "ref": "a" * 22}]}
+    await show(hass, card=card, duration=0)
+    assert fake_bridge.commands[-1]["duration"] == 120
+    await show(hass, card=TEXT, duration=0)
+    assert fake_bridge.commands[-1]["duration"] == 0
+
+
+async def refresh(entry, fake_bridge, change):
+    change(fake_bridge.state)
+    await entry.runtime_data.async_refresh()
+    fake_bridge.commands.clear()
+
+
+async def test_glance_absent_is_unavailable(hass, fake_bridge, tv):
+    await refresh(tv, fake_bridge, lambda state: state.update(components={}))
+    found = await show(hass, card=TEXT)
+    assert (found["status"], found["code"], found["overlay_id"]) == ("unavailable", "glance_absent", None)
+    assert fake_bridge.commands == []
+
+
+async def test_glance_without_cards_is_unavailable(hass, fake_bridge, tv):
+    await refresh(tv, fake_bridge, lambda state: state["components"]["glance"].pop("card_schema"))
+    assert (await show(hass, card=TEXT))["code"] == "cards_unsupported"
+    assert fake_bridge.commands == []
+
+
+async def test_bridge_without_cards_feature_is_unavailable(hass, fake_bridge, tv):
+    await refresh(tv, fake_bridge, lambda state: state.pop("features"))
+    assert (await show(hass, card=TEXT))["code"] == "cards_unsupported"
+    assert fake_bridge.commands == []
+
+
+@pytest.mark.parametrize(
+    ("failure", "status", "code"),
+    [
+        (Failure("locked"), "unavailable", "locked"),
+        (Failure("unsupported"), "unavailable", "unsupported"),
+        (Failure("invalid_request"), "error", "invalid_request"),
+    ],
+)
+async def test_locked_is_reported(hass, fake_bridge, tv, failure, status, code):
+    fake_bridge.results["glance_show"] = failure
+    found = await show(hass, card=TEXT)
+    assert (found["status"], found["code"]) == (status, code)
+
+
+async def test_card_too_large_is_an_answer(hass, fake_bridge, tv):
+    items = [{"label": "\U0001f3ac" * 120, "detail": "\U0001f3ac" * 40}] * 24
+    found = await show(hass, card={"layout": "list", "title": "T", "items": items})
+    assert (found["status"], found["code"]) == ("error", "card_too_large")
+    assert fake_bridge.commands == []
+
+
+async def test_markup_and_urls_in_text_stay_text(hass, fake_bridge, tv):
+    text = "<script>alert(1)</script> [link](https://example.com) {{ states('lock.door') }}"
+    await show(hass, card={**TEXT, "items": [{"text": text}]})
+    sent = fake_bridge.commands[-1]
+    assert sent["content"]["items"] == [{"text": text}]
+
+    def strings(value):
+        if isinstance(value, dict):
+            value = list(value.values())
+        return [s for v in value for s in strings(v)] if isinstance(value, list) else [value]
+
+    assert not [s for s in strings(sent) if str(s).startswith(("http:", "https:"))]
+
+
+@pytest.mark.parametrize("key", ["service", "url", "script", "type"])
+async def test_generic_fields_are_refused(hass, fake_bridge, tv, key):
+    with pytest.raises(vol.Invalid):
+        await show(hass, card={**TEXT, key: "homeassistant.restart"})
+    with pytest.raises(vol.Invalid):
+        await show(hass, card={**TEXT, "items": [{"text": "x", key: "homeassistant.restart"}]})
+    assert fake_bridge.commands == []
+
+
+@pytest.mark.parametrize("data", [{}, {"card": TEXT, "builtin": "now_playing"}, {"builtin": "weather"}])
+async def test_exactly_one_card_is_given(hass, tv, data):
+    with pytest.raises(vol.Invalid):
+        await show(hass, **data)
+
+
+async def test_card_content_is_not_logged(hass, fake_bridge, tv, caplog):
+    caplog.set_level(logging.DEBUG)
+    secret = "Doctor at nine"
+    await show(hass, card={**TEXT, "title": secret})
+    fake_bridge.results["glance_show"] = Failure("invalid_request")
+    await show(hass, card={**TEXT, "title": secret})
+    with pytest.raises(vol.Invalid):
+        await show(hass, card={**TEXT, "title": secret + "\n"})
+    # Home Assistant's own core logs every action it runs when debug logging is on; not ours.
+    ours = [r.getMessage() for r in caplog.records if r.name != "homeassistant.core"]
+    assert not [message for message in ours if secret in message]
+
+
+async def test_now_playing_card(hass, fake_bridge, tv):
+    assert (await show(hass, builtin="now_playing"))["status"] == "shown"
+    content = fake_bridge.commands[-1]["content"]
+    assert content["items"][0] == {"label": "Title", "value": "Dune"}
+    await refresh(tv, fake_bridge, lambda state: state.update(now_playing=None, active_app=None))
+    found = await show(hass, builtin="now_playing")
+    assert (found["status"], found["code"]) == ("unavailable", "nothing_playing")
+    assert fake_bridge.commands == []
+
+
+async def test_now_playing_card_reads_music_assistant(hass, fake_bridge, tv):
+    player = er.async_get(hass).async_get_or_create("media_player", "music_assistant", "ma-1").entity_id
+    hass.states.async_set(player, "playing", {"media_title": "Giorgio", "media_artist": "Daft Punk"})
+
+    def music(state):
+        state["apps"][1].update(ma_player_id="ma-1")
+        state.update(
+            active_app="couchside", now_playing={"app": "couchside", "state": "playing", "title": "Older"}
+        )
+
+    await refresh(tv, fake_bridge, music)
+    await show(hass, builtin="now_playing")
+    items = fake_bridge.commands[-1]["content"]["items"]
+    assert items[:2] == [{"label": "Title", "value": "Giorgio"}, {"label": "Artist", "value": "Daft Punk"}]
+
+
+async def test_answer_script_shows_paragraphs_steps_and_lists(hass, hass_admin_user, fake_bridge, tv):
+    api = await assist_api(hass, hass_admin_user, "couchloom_show_answer")
+    long = "word " * 150
+    found = await call(api, "couchloom_show_answer", title="Everest", text=f"First.\n\n{long}")
+    assert found["status"] == "shown"
+    content = fake_bridge.commands[-1]["content"]
+    assert (content["layout"], content["items"][0]) == ("text", {"text": "First."})
+    assert "".join(i["text"] + " " for i in content["items"][1:]).split() == long.split()
+
+    items = [{"label": "Boil water", "detail": "Ten minutes"}, {"label": "Add pasta"}]
+    await call(api, "couchloom_show_answer", title="Pasta", text="Easy.", layout="steps", items=items)
+    content = fake_bridge.commands[-1]["content"]
+    assert content["items"] == [{"text": "Boil water", "detail": "Ten minutes"}, {"text": "Add pasta"}]
+    assert content["summary"] == "Easy."
+    await call(api, "couchloom_show_answer", title="Pasta", layout="list", items=items)
+    assert fake_bridge.commands[-1]["content"]["items"] == items
+    await call(api, "couchloom_show_answer", title="Two", layout="list", text="One\nTwo")
+    assert fake_bridge.commands[-1]["content"]["items"] == [{"label": "One"}, {"label": "Two"}]
+
+
+async def test_now_playing_and_audio_scripts(hass, hass_admin_user, fake_bridge, tv):
+    api = await assist_api(hass, hass_admin_user, "couchloom_now_playing_card", "couchloom_audio_diagnostics")
+    assert (await call(api, "couchloom_now_playing_card"))["status"] == "shown"
+    found = await call(api, "couchloom_audio_diagnostics")
+    assert found["audio"]["audio_open"] is True
+    assert found["audio"]["receiver_decoding"] is None
+    assert found["card"]["status"] == "shown"
+    assert fake_bridge.commands[-1]["content"]["items"][0] == {"label": "Sound output open", "value": "Yes"}
+
+
+async def test_climate_script_reads_both_zones_and_sends_a_comparison(hass, hass_admin_user, fake_bridge, tv):
+    hass.states.async_set("climate.upstairs", "heat", {"current_temperature": 68.5, "temperature": 70})
+    hass.states.async_set(
+        "climate.downstairs",
+        "heat_cool",
+        {"current_temperature": 71, "temperature": None, "target_temp_low": 66, "target_temp_high": 74},
+    )
+    api = await assist_api(hass, hass_admin_user, "couchloom_climate_card")
+    found = await call(api, "couchloom_climate_card")
+    assert found["status"] == "shown"
+    content = fake_bridge.commands[-1]["content"]
+    assert (content["layout"], content["columns"]) == ("comparison", ["Upstairs", "Downstairs"])
+    assert content["items"] == [
+        {"label": "Measured", "values": ["68.5°", "71°"]},
+        {"label": "Target", "values": ["70°", "66° to 74°"]},
+        {"label": "Mode", "values": ["Heat", "Heat cool"]},
+    ]
+    assert found["rows"] == content["items"]
+    hass.states.async_remove("climate.downstairs")
+    await call(api, "couchloom_climate_card")
+    items = fake_bridge.commands[-1]["content"]["items"]
+    assert [item["values"][1] for item in items] == ["Unknown"] * 3
+
+
+async def test_camera_script_opens_the_fullscreen_camera(
+    hass,
+    hass_admin_user,
+    fake_bridge,
+    cameras,  # noqa: F811
+    tv,
+):
+    api = await assist_api(hass, hass_admin_user, "couchloom_show_camera")
+    found = await call(api, "couchloom_show_camera", camera="Front door")
+    assert found["televisions"][0]["ok"] is True
+    sent = fake_bridge.commands[-1]
+    assert (sent["command"], sent["experience"], sent["presentation"]) == (
+        "glance_open",
+        "camera",
+        "fullscreen",
+    )
+    assert sent["params"]["entity"] == "camera.front_door"
+    fake_bridge.commands.clear()
+    for other in ("camera.garden", "Nursery"):
+        found = await call(api, "couchloom_show_camera", camera=other)
+        assert found["code"] == "unknown_camera"
+        assert "Front door" in found["cameras"]
+    assert fake_bridge.commands == []
+    assert "authSig" not in json.dumps(found)
+
+
+async def test_every_minimal_layout_is_shown(hass, fake_bridge, tv):
+    for layout in ("key_value", "list", "poster_grid", "chart", "comparison", "steps"):
+        assert (await show(hass, card=minimal_card(layout)))["status"] == "shown", layout

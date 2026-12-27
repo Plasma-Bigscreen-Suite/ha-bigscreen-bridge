@@ -875,6 +875,36 @@
     "get_context": {
       "name": "Get context",
       "description": "Reads what the television shows and plays, and who holds its sound. Changes nothing."
+    },
+    "show_card": {
+      "name": "Show card",
+      "description": "Shows a card of plain text, rows, steps, a chart or a comparison on the television. Give either a card or one of the built-in cards.",
+      "fields": {
+        "card": {
+          "name": "Card",
+          "description": "The card: layout (text, key_value, list, poster_grid, chart, comparison or steps), title and items."
+        },
+        "builtin": {
+          "name": "Built-in card",
+          "description": "A card the integration fills in itself: what plays now, or who has the television's sound."
+        },
+        "presentation": {
+          "name": "Presentation",
+          "description": "Passive takes no keys (default). Interactive and fullscreen take the remote."
+        },
+        "position": {
+          "name": "Position",
+          "description": "Where a passive or interactive card appears. Default: the television's own setting."
+        },
+        "duration": {
+          "name": "Duration",
+          "description": "Seconds on screen (default 30); 0 keeps it until dismissed."
+        },
+        "key": {
+          "name": "Key",
+          "description": "A new card with the same key replaces the one on screen (default couchloom)."
+        }
+      }
     }
   },
   "selector": {
@@ -929,6 +959,12 @@
       "options": {
         "photos": "Photos",
         "motion": "Moving footage"
+      }
+    },
+    "builtin_card": {
+      "options": {
+        "now_playing": "Now playing",
+        "audio_diagnostics": "Television sound"
       }
     }
   },

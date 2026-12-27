@@ -117,6 +117,9 @@
     },
     "get_context": {
       "service": "mdi:television-play"
+    },
+    "show_card": {
+      "service": "mdi:card-text-outline"
     }
   }
 }

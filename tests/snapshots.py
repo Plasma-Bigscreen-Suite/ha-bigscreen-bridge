@@ -95,6 +95,45 @@ def playing(entry, **now_playing):
     )
 
 
+CARD_LAYOUTS = ["text", "key_value", "list", "poster_grid", "chart", "comparison", "steps"]
+
+
+def cards_state(state=None):
+    """`state` (default: nothing playing) with a bridge and a Glance that show cards."""
+    state = snapshot() if state is None else state
+    glance = {
+        "protocol": 1,
+        "component": "glance",
+        "version": "1.9.0",
+        "ready": True,
+        "state": "idle",
+        "capabilities": ["show", "open", "expand", "minimize", "dismiss", "toggle", "get_state"],
+        "features": ["cards", "card_select"],
+        "card_schema": 1,
+        "card_layouts": list(CARD_LAYOUTS),
+        "active": None,
+        "queued": 0,
+    }
+    state["components"] = {**(state.get("components") or {}), "glance": glance}
+    state["features"] = ["cards", "components", "events", "interruptions", "overlay_lifecycle"]
+    return state
+
+
+def minimal_card(layout):
+    """The smallest card of a layout, as `show_card` takes it."""
+    item = {
+        "text": {"text": "A paragraph."},
+        "key_value": {"label": "Inside", "value": "21"},
+        "list": {"label": "First"},
+        "poster_grid": {"label": "Dune"},
+        "chart": {"label": "Mon", "value": 1.5},
+        "comparison": {"label": "Mode", "values": ["Heat", ""]},
+        "steps": {"text": "Boil water."},
+    }[layout]
+    extra = {"columns": ["Upstairs", "Downstairs"]} if layout == "comparison" else {}
+    return {"layout": layout, "title": "A title", "items": [item], **extra}
+
+
 # A row of `snapshot.interruptions` (feature `interruption_list`): Assist listens, Stremio let go.
 INTERRUPTION = {
     "id": "i-1",

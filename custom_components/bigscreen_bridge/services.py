@@ -17,47 +17,15 @@ from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 
+from . import cards
 from .camera_sources import fill_sources
 from .client import BridgeClientError
 from .const import AMBIENT_CHOICES, DOMAIN
 from .context import build_context
+from .media_player import couchside_music
+from .validation import number, pattern, text, url
 
 TARGET = ("device_id", "entity_id", "area_id")
-PLAIN = r"[^\x00-\x1f\x7f]"
-
-
-def text(low, high):
-    return vol.All(cv.string, vol.Length(min=low, max=high), vol.Match(rf"^{PLAIN}*$"))
-
-
-def pattern(expression):
-    return vol.All(cv.string, vol.Match(rf"^{expression}$"))
-
-
-def number(low, high, integer=False):
-    """A number in range; never a boolean; a whole number when `integer`."""
-
-    def check(value):
-        if isinstance(value, bool) or not isinstance(value, (int, float)):
-            raise vol.Invalid("expected a number")
-        if integer:
-            if isinstance(value, float) and not value.is_integer():
-                raise vol.Invalid("expected a whole number")
-            value = int(value)
-        if not low <= value <= high:
-            raise vol.Invalid(f"expected a value from {low} to {high}")
-        return value
-
-    return check
-
-
-def url(value):
-    value = cv.url(value)
-    if len(value) > 2048 or "@" in value.split("/")[2]:
-        raise vol.Invalid("expected an http(s) URL without credentials, at most 2048 characters")
-    return value
-
-
 TITLE = text(1, 200)
 ID = pattern(r"[A-Za-z0-9_.:-]{1,128}")
 KEY = pattern(r"[a-z0-9_.-]{1,64}")
@@ -437,6 +405,71 @@ def _handler(hass, command, build):
     return handle
 
 
+def _one_card(data):
+    if ("card" in data) == ("builtin" in data):
+        raise vol.Invalid("give exactly one of card, builtin")
+    return data
+
+
+SHOW_CARD = vol.All(
+    vol.Schema(
+        {
+            **TARGET_FIELDS,
+            vol.Optional("card"): cards.CARD,
+            vol.Optional("builtin"): vol.In(["now_playing", "audio_diagnostics"]),
+            **{key: SHOW_OPTIONS[key] for key in ("presentation", "position", "duration", "key")},
+        }
+    ),
+    _one_card,
+)
+# Refusals that say the television cannot show it now, not that the request was wrong.
+NOT_NOW = ("locked", "unsupported", "unavailable", "not_ready", "busy")
+
+
+def _refusal(code):
+    """The answer of `show_card` when nothing is shown."""
+    status = "unavailable" if code in (*NOT_NOW, *cards.UNAVAILABLE) else "error"
+    return {"status": status, "code": code, "overlay_id": None, "items": 0, "pages": 0}
+
+
+def _builtin_card(hass, coordinator, data):
+    if data["builtin"] == "audio_diagnostics":
+        return cards.audio_card(build_context(coordinator.data))
+    card = cards.now_playing_card(coordinator.data, couchside_music(hass, coordinator.data))
+    if card is None:
+        raise cards.Refused("nothing_playing")
+    return card
+
+
+async def _show_card(hass, coordinator, call):
+    data = call.data
+    try:
+        card = data["card"] if "card" in data else _builtin_card(hass, coordinator, data)
+        if code := cards.supported(coordinator.data, card["layout"]):
+            raise cards.Refused(code)
+        content = cards.encode(card)
+        request = {
+            "content": content,
+            "presentation": data.get("presentation", "passive"),
+            # Until dismissed would outlive the references on the card.
+            "duration": data.get("duration", 30) or card.get("expires", 0),
+            "key": data.get("key", "couchloom"),
+            **({"position": data["position"]} if "position" in data else {}),
+        }
+        result = await send(hass, coordinator, "glance_show", request)
+    except cards.Refused as exc:
+        return _refusal(exc.code)
+    except HomeAssistantError as exc:
+        return _refusal(error_code(exc))
+    return {
+        "status": "shown",
+        "code": None,
+        "overlay_id": result.get("overlay_id"),
+        "items": len(card.get("items", [])),
+        "pages": cards.pages(card),
+    }
+
+
 async def _get_context(hass, coordinator, call):
     return {**build_context(coordinator.data), "tv": coordinator.entry.title}
 
@@ -445,6 +478,7 @@ async def _get_context(hass, coordinator, call):
 # assistant can act on is an answer with a `status` and a `code`, not an error.
 ANSWERS = {
     "get_context": (_plain(), _get_context),
+    "show_card": (SHOW_CARD, _show_card),
 }
 
 

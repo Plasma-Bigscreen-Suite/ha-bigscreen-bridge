@@ -58,6 +58,18 @@ def music_assistant_entity_id(hass, player_id):
     return er.async_get(hass).async_get_entity_id("media_player", "music_assistant", player_id)
 
 
+def couchside_music(hass, data):
+    """The state of the Music Assistant player that owns Couchside's playback; None without one."""
+    couchside = next((a for a in data["apps"] if a["id"] == "couchside"), {})
+    # Couchside's UI knows it while it runs; Sendspin's log gives it with the UI closed.
+    player_id = couchside.get("ma_player_id") or (data.get("sendspin") or {}).get("player_id")
+    entity_id = player_id and music_assistant_entity_id(hass, player_id)
+    state = entity_id and hass.states.get(entity_id)
+    if not state or state.state in (STATE_UNAVAILABLE, STATE_UNKNOWN):
+        return None
+    return state
+
+
 def _browsable(app):
     """Bridges before the shared library contract only knew the Flimmer catalogue."""
     return bool(app.get("browse", app.get("id") == "flimmer" and app.get("hook_installed", False)))
@@ -128,16 +140,7 @@ class BigscreenPlayer(CoordinatorEntity, MediaPlayerEntity):
         """The Music Assistant player that owns Couchside's playback, if Home Assistant has a working one."""
         if self._app_id or self.hass is None:
             return None
-        couchside = next((a for a in self.coordinator.data["apps"] if a["id"] == "couchside"), {})
-        # Couchside's UI knows it while it runs; Sendspin's log gives it with the UI closed.
-        player_id = couchside.get("ma_player_id") or (self.coordinator.data.get("sendspin") or {}).get(
-            "player_id"
-        )
-        entity_id = player_id and music_assistant_entity_id(self.hass, player_id)
-        state = entity_id and self.hass.states.get(entity_id)
-        if not state or state.state in (STATE_UNAVAILABLE, STATE_UNKNOWN):
-            return None
-        return state
+        return couchside_music(self.hass, self.coordinator.data)
 
     @property
     def _music(self):

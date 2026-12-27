@@ -1,8 +1,9 @@
 """What the actions answer when the caller asks for a response."""
 
 import pytest
+import voluptuous as vol
 from homeassistant.core import SupportsResponse
-from homeassistant.exceptions import HomeAssistantError
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import device_registry as dr
 
 from custom_components.bigscreen_bridge.const import DOMAIN
@@ -84,3 +85,55 @@ async def test_dismiss_by_key_of_a_gone_overlay_is_ok_with_empty_result(hass, fa
     await setup_entry.runtime_data.async_refresh()
     assert await answer(hass, "dismiss_overlay", {"key": "doorbell"}) == ok
     assert fake_bridge.commands[-1] == {"command": "glance_dismiss", "key": "doorbell"}
+
+
+@pytest.mark.parametrize(
+    ("action", "data", "sent"),
+    [
+        (
+            "show_overlay",
+            {"title": "Power", "sensor_items": [{"label": "Now", "value": 21.5}]},
+            {"content": {"type": "sensor", "title": "Power", "items": [{"label": "Now", "value": 21.5}]}},
+        ),
+        (
+            "show_overlay",
+            {"notification": {"title": "Washer"}},
+            {"content": {"type": "notification", "title": "Washer"}},
+        ),
+        (
+            "open_experience",
+            {"experience": "web", "url": "https://example.com/", "presentation": "fullscreen"},
+            {"experience": "web", "params": {"url": "https://example.com/"}, "presentation": "fullscreen"},
+        ),
+        ("open_experience", {"experience": "timer"}, {"experience": "timer"}),
+    ],
+)
+async def test_overlay_actions_become_one_command(hass, fake_bridge, setup_entry, action, data, sent):
+    command = {"show_overlay": "glance_show", "open_experience": "glance_open"}[action]
+    fake_bridge.results[command] = {"overlay_id": "o-1"}
+    assert (await answer(hass, action, data))["televisions"][0]["result"] == {"overlay_id": "o-1"}
+    assert fake_bridge.commands[-1] == {"command": command, **sent}
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        {},
+        {"sensor_items": [{"label": "Now", "value": 1}]},
+        {"title": "x", "sensor_items": [{"label": "Now", "value": 1}], "priority": 1.5},
+        {"image_url": "https://example.com/" + "x" * 2048},
+        {"notification": {"title": "a trailing line break\n"}},
+    ],
+)
+async def test_a_malformed_overlay_is_refused_before_sending(hass, fake_bridge, setup_entry, data):
+    before = len(fake_bridge.commands)
+    with pytest.raises(vol.Invalid):
+        await answer(hass, "show_overlay", data)
+    assert len(fake_bridge.commands) == before
+
+
+async def test_a_target_without_a_television_is_refused(hass, setup_entry, second_entry):
+    for target in ({}, {"area_id": "nowhere"}):
+        with pytest.raises(ServiceValidationError) as caught:
+            await answer(hass, "cast_stop", target)
+        assert caught.value.translation_key == "no_target"

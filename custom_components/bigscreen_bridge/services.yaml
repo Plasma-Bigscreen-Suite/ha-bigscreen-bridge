@@ -480,3 +480,44 @@ get_context:
   target:
     entity:
       integration: "bigscreen_bridge"
+show_card:
+  target:
+    entity:
+      integration: "bigscreen_bridge"
+  fields:
+    card:
+      example:
+        layout: "key_value"
+        title: "Upstairs"
+        items: [{"label": "Inside", "value": "21", "unit": "°C"}]
+      selector:
+        object: {}
+    builtin:
+      example: "now_playing"
+      selector:
+        select:
+          options: ["now_playing", "audio_diagnostics"]
+          translation_key: "builtin_card"
+    presentation:
+      example: "passive"
+      selector:
+        select:
+          options: ["passive", "interactive", "fullscreen"]
+    position:
+      example: "top_right"
+      selector:
+        select:
+          options: ["top_right", "top_left", "bottom_right", "bottom_left", "center"]
+    duration:
+      example: 30
+      selector:
+        number:
+          min: 0
+          max: 3600
+          step: 1
+          mode: "box"
+          unit_of_measurement: "s"
+    key:
+      example: "couchloom"
+      selector:
+        text: {}
