@@ -871,6 +871,10 @@
           "description": "play, pause, next or previous."
         }
       }
+    },
+    "get_context": {
+      "name": "Get context",
+      "description": "Reads what the television shows and plays, and who holds its sound. Changes nothing."
     }
   },
   "selector": {

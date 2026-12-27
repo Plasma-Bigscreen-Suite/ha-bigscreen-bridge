@@ -476,3 +476,7 @@ cast_control:
       selector:
         select:
           options: ["play", "pause", "next", "previous"]
+get_context:
+  target:
+    entity:
+      integration: "bigscreen_bridge"

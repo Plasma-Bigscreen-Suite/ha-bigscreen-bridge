@@ -48,6 +48,63 @@ def snapshot(**overrides):
     return state
 
 
+def dune(**media):
+    """The Stremio entry of `apps` while a film plays; `media` changes what it reports."""
+    playing = {
+        "state": "playing",
+        "title": "Dune",
+        "type": "movie",
+        "imdb_id": "tt1160419",
+        "content_id": "tt1160419",
+        "video_id": None,
+        "position": 725.0,
+        "duration": 9300.0,
+        "updated_at": "2026-12-26T18:00:00+00:00",
+        "audio_open": True,
+    }
+    return app(
+        "stremio",
+        running=True,
+        control_available=True,
+        audio_open=True,
+        browse=True,
+        capabilities=["focus", "play", "pause", "stop", "seek"],
+        content_types=["stremio_movie", "stremio_series", "stremio_episode"],
+        media={**playing, **media},
+    )
+
+
+def playing(entry, **now_playing):
+    """A snapshot of a television with `entry` (from `app` or `dune`) on screen and playing."""
+    media = entry["media"]
+    return snapshot(
+        active_app=entry["id"],
+        apps=[
+            entry,
+            *(app(i) for i in ("couchside", "stremio", "flimmer", "vacuumtube") if i != entry["id"]),
+        ],
+        now_playing={
+            "app": entry["id"],
+            "state": media.get("state"),
+            "source": "app",
+            "title": media.get("title"),
+            "image_url": None,
+            **{key: media[key] for key in ("position", "duration", "updated_at") if key in media},
+            **now_playing,
+        },
+    )
+
+
+# A row of `snapshot.interruptions` (feature `interruption_list`): Assist listens, Stremio let go.
+INTERRUPTION = {
+    "id": "i-1",
+    "owner": "org.bigscreen.Assist",
+    "reason": "assistant",
+    "players": ["app:stremio"],
+    "release_audio": True,
+    "released": {"app:stremio": True},
+}
+
 LIGHTS = {
     "ledfx": {
         "available": True,

@@ -114,6 +114,9 @@
     },
     "cast_control": {
       "service": "mdi:play-pause"
+    },
+    "get_context": {
+      "service": "mdi:television-play"
     }
   }
 }

@@ -20,6 +20,7 @@ from homeassistant.helpers import entity_registry as er
 from .camera_sources import fill_sources
 from .client import BridgeClientError
 from .const import AMBIENT_CHOICES, DOMAIN
+from .context import build_context
 
 TARGET = ("device_id", "entity_id", "area_id")
 PLAIN = r"[^\x00-\x1f\x7f]"
@@ -305,6 +306,29 @@ def coordinators(hass, data):
     raise ServiceValidationError(translation_domain=DOMAIN, translation_key="no_target")
 
 
+def offline(entry):
+    return {"status": "unavailable", "code": "tv_offline", "tv": entry.title}
+
+
+def one_tv(hass, data):
+    """The one television an assistant's action is for, or the answer that says why there is none.
+
+    The answer names the televisions to choose from, so the assistant can ask.
+    """
+    entries = hass.config_entries.async_entries(DOMAIN, include_ignore=False, include_disabled=False)
+    chosen = entries
+    if any(data.get(key) for key in TARGET):
+        wanted = _targeted_devices(hass, data)
+        chosen = [entry for entry in entries if entry.unique_id in wanted]
+    if len(chosen) != 1:
+        names = [entry.title for entry in chosen or entries]
+        return {"status": "error", "code": "tv_required", "televisions": names}
+    coordinator = getattr(chosen[0], "runtime_data", None)
+    if coordinator is None or not coordinator.last_update_success:
+        return offline(chosen[0])
+    return coordinator
+
+
 def failure(exc, origin=None):
     """The translated error for a refused command; `origin` is the one sent, if the TV does not say."""
     code = getattr(exc, "code", None) or "unavailable"
@@ -413,6 +437,27 @@ def _handler(hass, command, build):
     return handle
 
 
+async def _get_context(hass, coordinator, call):
+    return {**build_context(coordinator.data), "tv": coordinator.entry.title}
+
+
+# The assistant's actions, each for one television: action -> (schema, handler). A refusal the
+# assistant can act on is an answer with a `status` and a `code`, not an error.
+ANSWERS = {
+    "get_context": (_plain(), _get_context),
+}
+
+
+def _answer(hass, answer):
+    async def handle(call):
+        coordinator = one_tv(hass, call.data)
+        if isinstance(coordinator, dict):
+            return coordinator
+        return await answer(hass, coordinator, call)
+
+    return handle
+
+
 def async_register(hass):
     """Register every action once."""
     for action, (command, schema, build) in ACTIONS.items():
@@ -421,6 +466,15 @@ def async_register(hass):
                 DOMAIN,
                 action,
                 _handler(hass, command, build),
+                schema=schema,
+                supports_response=SupportsResponse.OPTIONAL,
+            )
+    for action, (schema, answer) in ANSWERS.items():
+        if not hass.services.has_service(DOMAIN, action):
+            hass.services.async_register(
+                DOMAIN,
+                action,
+                _answer(hass, answer),
                 schema=schema,
                 supports_response=SupportsResponse.OPTIONAL,
             )
