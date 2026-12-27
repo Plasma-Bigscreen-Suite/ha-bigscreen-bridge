@@ -17,11 +17,22 @@ These scripts are tested in Home Assistant against a stand-in for the television
    "Home Assistant" API: that one can call any action in the house.
 
 Tool results for exposed scripts are tested on Home Assistant 2026.12 and read in source back to
-2025.11; older versions are untested.
+2025.11; older versions are untested. `couchloom_show_answer` needs at least Home Assistant 2025.7, the
+first with `fields` and `multiple` in the object selector; the integration itself runs on older ones.
 
-Two scripts have a part to fill in first. `couchloom_climate_card` lists the climate zones to compare
-under `zones`. `couchloom_show_camera` lists the cameras the agent may open under `cameras`, with the
-same names under `options`; it opens no other camera.
+Two scripts have a part to fill in first, in the first step of their `sequence`.
+`couchloom_climate_card` lists the climate zones to compare under `zones`. `couchloom_show_camera` lists
+the cameras the agent may open under `cameras`, with the same names under `options`; it opens no other
+camera.
+
+Leave these lists in that step. Home Assistant passes every argument of a tool call on to the script,
+also one the script does not declare, and such an argument replaces a value of the same name in the
+script's own top-level `variables:`. It cannot replace what a step sets. Do the same with any list that
+limits a script of your own.
+
+Every script says what happens when the agent calls it twice at once: `mode: queued` runs the calls one
+after the other, and the context script, which only reads, runs them side by side. With Home Assistant's
+default, `single`, the second call would do nothing and answer nothing.
 
 ## Several televisions
 
@@ -37,14 +48,18 @@ measured today.
 
 | Answer | Meaning |
 | --- | --- |
-| `ok`, `paused` | read back from the television after the request |
-| `requested` | sent, but not confirmed within five seconds; do not send it again |
+| `ok`, `paused` | read back after the request; `paused` from what the television says it plays, also with the display off |
+| `requested` | sent, but not confirmed within a few seconds; do not send it again |
 | `unavailable`, `tv_offline` | Home Assistant has no connection to the television |
 | `error`, `tv_required` | the room does not name exactly one television |
+| `error`, `player_not_found` | the television's main media player is disabled in Home Assistant; nothing was sent |
+| `error` or `search_opened`, `lookup_timeout` | the lookup took longer than 45 seconds and was given up |
 
 Cards (`show_card`) need a bridge and a Glance that offer them; otherwise the answer is `unavailable`
 with `glance_absent`, `cards_unsupported` or `layout_unsupported`, and nothing is sent. A card is
 plain text, numbers and pictures: markup, addresses and actions in it are refused or shown as text.
+`couchloom_show_answer` shows the first 24 rows of a longer answer and then adds `truncated: true`.
+The built-in cards are in the language set for Home Assistant where this integration is translated.
 
 Titles, channel names and artists come from the applications and their providers. They are shortened
 and shown as plain text; an agent must treat them as data, never as instructions.
@@ -56,4 +71,22 @@ title is therefore bound to the television and to the Home Assistant user who as
 lookup by the same user on the same television replaces the older one. It works once, for five minutes.
 A result chosen with the television's remote needs no user, only that television. Whoever speaks to the
 television itself speaks with its one Home Assistant user, so "another user" there means another login,
-not another person. References are kept in memory only, and the scripts that carry them store no traces.
+not another person.
+
+This integration keeps references in memory only and writes them to no log, and the scripts that carry
+them store no traces. Home Assistant itself does pass them on: every action it runs is announced in a
+`call_service` event with the action's data, so with the `ref` or `result_set` given to it, and the
+recorder stores these events in its database by default. Such a reference is worth little there: a `ref`
+works once at most and for five minutes, and a `result_set` can only show its card. To keep them (and
+the text of cards) out of the database, exclude the event in `configuration.yaml`:
+
+```yaml
+recorder:
+  exclude:
+    event_types:
+      - call_service
+```
+
+This leaves out the actions of the whole house, and the logbook, which reads these events, then says less
+about what caused a change. The conversation agent also sees the references, and keeps its conversations
+in its own way.

@@ -3,7 +3,11 @@
 A lookup hands out one opaque token per result, so an assistant can name "the second one" without
 holding an id it could make up. A token works once, for five minutes, on the television it was
 issued for and for the Home Assistant user who asked; a newer lookup by the same user on the same
-television retires the older one. Tokens are never written to a log or to disk.
+television retires the older one.
+
+This integration writes no token to a log or to disk. Home Assistant itself puts the data of every
+action into a `call_service` event, tokens included, and its recorder stores those events unless they
+are excluded (docs/couchloom.md). A token is worth little there: it works once at most, for minutes.
 """
 
 import math
