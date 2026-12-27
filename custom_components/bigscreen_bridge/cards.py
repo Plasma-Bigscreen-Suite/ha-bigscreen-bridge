@@ -30,7 +30,7 @@ LAYOUT = re.compile(r"[a-z0-9_]{1,64}")  # a layout's name, known here or not
 # An image address: these ASCII characters, and `%` only as an escape. The rule is spelled out here
 # and the same in the bridge and in Glance, whose URL libraries disagree about odd addresses.
 URL_TEXT = re.compile(r"(?:[!#$&-;=?-\[\]_a-z~]|%[0-9A-Fa-f]{2}){1,1024}")
-URL_PARTS = re.compile(r"(?i:https?)://(\[[^][@/?#]*\]|[^][@:/?#]+)(?::([0-9]{1,5}))?(?:[/?#].*)?")
+URL_PARTS = re.compile(r"(?i:https?)://(\[[^][@/?#]*\]|[^][@:/?#]+)(?::([0-9]*))?(?:[/?#].*)?")
 HOST_LABEL = re.compile(r"(?!-)[A-Za-z0-9_-]{1,63}(?<!-)")  # one part of a host name
 
 
@@ -63,7 +63,7 @@ def _image(value):
     parts = isinstance(value, str) and URL_TEXT.fullmatch(value) and URL_PARTS.fullmatch(value)
     if not parts or len(value) > 1024 or not _valid_host(parts[1]):
         raise vol.Invalid("expected an http(s) address without credentials, at most 1024 characters")
-    if parts[2] is not None and not 1 <= int(parts[2]) <= 65535:
+    if parts[2] and not 1 <= int(parts[2]) <= 65535:
         raise vol.Invalid("expected a port from 1 to 65535")
     return value
 
