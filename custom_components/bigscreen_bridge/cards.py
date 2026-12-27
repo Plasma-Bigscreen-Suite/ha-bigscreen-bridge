@@ -39,13 +39,16 @@ def _sendable(value):
     return value
 
 
-def _visible(value):
-    return visible(value) if isinstance(value, str) else value
+def _string(value):
+    """Only what is text already: a number would be shown here and refused by the bridge."""
+    if not isinstance(value, str):
+        raise vol.Invalid("expected text")
+    return value
 
 
 def _text(high, low=1):
     """Plain text, less the characters nobody sees; U+0080 to U+009F, which `text` lets pass, are refused."""
-    return vol.All(_visible, text(low, high), _sendable, vol.Match(r"^[^\x80-\x9f]*\Z"))
+    return vol.All(_string, visible, text(low, high), _sendable, vol.Match(r"^[^\x80-\x9f]*\Z"))
 
 
 def _valid_host(host):
@@ -73,7 +76,7 @@ def _image(value):
     return value
 
 
-REF = pattern(r"[A-Za-z0-9_-]{22}")
+REF = vol.All(_string, pattern(r"[A-Za-z0-9_-]{22}"))
 _LABEL, _DETAIL = vol.Required("label"), vol.Optional("detail")
 # layout -> (one item, the most items, the default page size)
 LAYOUTS = {
@@ -137,17 +140,20 @@ def _content(card):
     return {"type": "card", "schema": SCHEMA, **card}
 
 
-def card_size(value):
+def card_size(value, sent=str):
     """The bytes of `value` as compact UTF-8 JSON, counted the same in every language.
 
     A number counts by its value and not by its spelling: the digits of a whole number below 2**53
     and its sign, 24 bytes for any other. Of text only `"` and `\\` count as escaped. A loop, so that
     no depth of nesting is too much. TypeError or UnicodeEncodeError for what is not JSON.
+
+    `sent`: turns a text into what is sent of it.
     """
     size, rest = 0, [value]
     while rest:
         part = rest.pop()
         if isinstance(part, str):
+            part = sent(part)
             size += 2 + len(part.encode()) + part.count('"') + part.count("\\")
         elif isinstance(part, dict) and all(isinstance(key, str) for key in part):
             size += 2 + max(0, 2 * len(part) - 1)  # braces, colons and commas
@@ -181,7 +187,7 @@ def _judged(card):
     if layout not in LAYOUTS:
         return Refused("layout_unsupported")
     try:
-        size = card_size(_content(card))
+        size = card_size(_content(card), visible)  # what is dropped from a text is not sent
     except (TypeError, ValueError):
         return card  # it holds something that is not plain JSON, such as a date: the schema decides
     return Refused("card_too_large") if size > LIMIT else card

@@ -266,8 +266,46 @@ def test_schema_then_layout_then_size_are_judged_first(card, code):
     assert isinstance(found, Refused) and found.code == code
 
 
-def test_a_date_from_yaml_is_shown_as_text():
-    assert CARD({**minimal_card("text"), "title": date(2026, 12, 26)})["title"] == "2026-12-26"
+@pytest.mark.parametrize("value", [1979, 1.5, True, None, date(2026, 12, 26), ["x"], int("1" * 22)])
+@pytest.mark.parametrize(
+    "card",
+    [
+        lambda value: {**minimal_card("text"), "title": value},
+        lambda value: {**minimal_card("text"), "summary": value},
+        lambda value: {**minimal_card("chart"), "unit": value},
+        lambda value: {**minimal_card("comparison"), "columns": ["A", value]},
+        lambda value: with_item("text", text=value),
+        lambda value: with_item("list", label=value),
+        lambda value: with_item("list", detail=value),
+        lambda value: with_item("key_value", value=value),
+        lambda value: with_item("comparison", values=["1", value]),
+        lambda value: {**with_item("list", ref=value), "expires": 60},
+        lambda value: {**minimal_card("text"), "expires": 60, "actions": [{"label": value, "ref": REF}]},
+        lambda value: {**minimal_card("text"), "expires": 60, "actions": [{"label": "x", "ref": value}]},
+    ],
+)
+def test_what_is_not_text_is_refused_and_not_turned_into_text(card, value):
+    with pytest.raises(vol.Invalid):
+        CARD(card(value))
+
+
+def test_the_size_is_that_of_the_text_without_its_invisible_characters():
+    """What is sent decides, not what is dropped before."""
+    hidden = "\u200b" * 100
+    items = [{"text": f"{hidden}{'x' * 480}{hidden}"}] * 24
+    card = CARD({**minimal_card("text"), "items": items})
+    assert card["items"] == [{"text": "x" * 480}] * 24
+    assert card_size(encode(card)) <= LIMIT < card_size({"items": items})
+    assert CARD({**minimal_card("text"), "items": [{"text": f"{hidden}{'x' * 520}"}] * 24}).code == (
+        "card_too_large"
+    )
+    with pytest.raises(vol.Invalid):  # a reference is no text: nothing is dropped from it
+        CARD({**with_item("list", ref=f"{REF}\u200b"), "expires": 60})
+
+
+def test_a_card_without_a_schema_is_completed():
+    card = minimal_card("text")
+    assert "schema" not in card and encode(CARD(card))["schema"] == 1
 
 
 def test_lengths_count_characters_not_units_or_bytes():
