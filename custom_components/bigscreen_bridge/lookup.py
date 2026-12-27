@@ -14,7 +14,7 @@ from .client import ERRORS, BridgeClientError, code_of, status_of
 from .context import IMDB, application, clean
 from .references import TTL, Target, store
 
-PAGE, PAGES = 50, 4  # how much of a library is read
+PAGE, PAGES = 50, 4  # how much of a library is read: its first 200 entries
 DEADLINE = 45.0  # seconds a lookup may take in all: somebody is waiting for the spoken answer
 READS, READ_PAUSE = 3, 1.5  # reads of a search's results, and the seconds between them
 VIDEO_ID = re.compile(r"[A-Za-z0-9_-]{11}")
@@ -77,7 +77,11 @@ def _found(hass, coordinator, user_id, targets):
 
 
 async def _library(coordinator):
-    """(name, id, kind) of the films and series in Stremio's library, in its order."""
+    """(name, id, kind) of the films and series in Stremio's library, in its order.
+
+    The second value is whether that is the whole library; it is not when it has more pages than are
+    read.
+    """
     found, offset = [], 0
     for _ in range(PAGES):
         page = await coordinator.client.command("browse", app="stremio", offset=offset, limit=PAGE)
@@ -89,12 +93,12 @@ async def _library(coordinator):
                     found.append((name, str(item["id"]), kind))
             offset = page["next_offset"]
             if offset is None:
-                break
+                return found, True
             if type(offset) is not int:
                 raise ValueError("Invalid page continuation")
         except (AttributeError, KeyError, TypeError, ValueError) as exc:
             raise BridgeClientError("Invalid library page", "invalid_response") from exc
-    return found
+    return found, False
 
 
 def _title(item):
@@ -102,13 +106,16 @@ def _title(item):
     return Target("stremio", kind, content_id, name, kind, {})
 
 
-def _episode(library, query, limit, season, episode):
-    """The episode of the one series that matches, else the series to choose from."""
+def _episode(library, whole, query, limit, season, episode):
+    """The episode of the one series that matches, else the series to choose from.
+
+    In a library that was not read to its end, nobody knows that a series is the only one.
+    """
     series = [(item[0], item) for item in library if item[2] == "series"]
     found = match(series, query, len(series))  # all of them: `limit` must not make one the only one
     exact = [item for item in found if normalise(item[0]) == normalise(query)]
     chosen = exact or found
-    if len(chosen) != 1:
+    if len(chosen) != 1 or not whole:
         return [_title(item) for item in chosen[:limit]]
     name, series_id, _ = chosen[0]
     if not IMDB.fullmatch(series_id):
@@ -118,9 +125,9 @@ def _episode(library, query, limit, season, episode):
 
 
 async def _stremio(coordinator, kind, query, limit, season, episode):
-    library = await _library(coordinator)
+    library, whole = await _library(coordinator)
     if kind == "episode":
-        return _episode(library, query, limit, season, episode)
+        return _episode(library, whole, query, limit, season, episode)
     return [_title(item) for item in match([(item[0], item) for item in library], query, limit)]
 
 

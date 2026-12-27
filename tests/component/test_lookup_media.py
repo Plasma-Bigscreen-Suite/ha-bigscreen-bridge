@@ -165,6 +165,16 @@ async def test_a_limit_does_not_make_a_series_the_only_one(hass, fake_bridge, tv
     ]
 
 
+async def test_one_series_in_a_library_read_in_part_is_not_called_the_only_one(hass, fake_bridge, tv):
+    """Another series of that name could be beyond what was read, so the person is asked."""
+    titles = [("Dune", "tt0142032", "series")] + [(f"Film {i}", f"tt{i:07}", "movie") for i in range(200)]
+    for read, kind in ((titles[:200], "episode"), (titles, "series")):
+        fake_bridge.results["browse"] = library(*read)
+        found = await find(hass, kind="episode", query="Dune", season=1, episode=2)
+        assert found["status"] == "selection_required"
+        assert [(r["title"], r["kind"]) for r in found["results"]] == [("Dune", kind)]
+
+
 @pytest.mark.parametrize("kind", ["movie", "series"])
 async def test_a_lookup_gives_up_after_its_deadline(hass, fake_bridge, tv, monkeypatch, kind):
     assert lookup.DEADLINE == 45
