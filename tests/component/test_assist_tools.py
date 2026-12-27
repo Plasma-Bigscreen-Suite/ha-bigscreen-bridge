@@ -302,6 +302,7 @@ ARGUMENTS = {
     "couchloom_climate_card": {},
     "couchloom_show_camera": {"camera": "Garden"},
     "couchloom_find_media": {"kind": "movie", "query": "Dune"},
+    "couchloom_live": {"kind": "scores"},
     "couchloom_play_result": {"ref": "x" * 22},
     "couchloom_show_results": {"result_set": "x" * 22},
 }

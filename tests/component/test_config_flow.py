@@ -383,3 +383,29 @@ async def test_aliases_are_bounded(hass, fake_bridge, setup_entry, aliases):
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert setup_entry.options == {"channel_aliases": most}
     await hass.async_block_till_done()
+
+
+async def test_live_sources_are_chosen_and_removed(hass, fake_bridge, setup_entry):
+    chosen = {
+        "live_alerts": ["binary_sensor.storm"],
+        "live_radar": "camera.radar",
+        "live_news": ["event.news"],
+        "live_scores": ["sensor.team"],
+        "live_traffic": ["sensor.commute"],
+    }
+    hass.config_entries.async_update_entry(setup_entry, options={"channel_aliases": {"a": "B"}})
+    await hass.async_block_till_done()
+    await save(hass, setup_entry, "live_sources", chosen)
+    assert setup_entry.options == {"channel_aliases": {"a": "B"}, **chosen}
+    await save(hass, setup_entry, "television", {"television_cameras": ["camera.door"]})
+    assert setup_entry.options == {
+        "channel_aliases": {"a": "B"},
+        "television_cameras": ["camera.door"],
+        **chosen,
+    }
+    await save(hass, setup_entry, "live_sources", {"live_alerts": [], "live_radar": "image.radar"})
+    assert setup_entry.options == {
+        "channel_aliases": {"a": "B"},
+        "television_cameras": ["camera.door"],
+        "live_radar": "image.radar",
+    }

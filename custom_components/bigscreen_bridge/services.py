@@ -17,7 +17,7 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.translation import async_get_translations
 
-from . import cards
+from . import cards, live
 from .camera_sources import fill_sources
 from .client import ERRORS, code_of, status_of
 from .const import AMBIENT_CHOICES, DOMAIN
@@ -459,6 +459,42 @@ def _builtin_card(hass, coordinator, data, words):
     return card
 
 
+LIVE = vol.Schema(
+    {
+        **TARGET_FIELDS,
+        vol.Required("kind"): vol.In(live.KINDS),
+        vol.Optional("show", default=False): cv.boolean,
+    }
+)
+
+
+async def _live_summary(hass, coordinator, call):
+    """What the owner's sources of one kind say, also shown when asked for and there is something."""
+    kind, entry = call.data["kind"], coordinator.entry
+    words = await _card_words(hass)
+    answer, card = live.summary(hass, entry.options, kind, words)
+    if answer["code"] == "not_configured":
+        option = f"component.{DOMAIN}.options.step.live_sources.data.{live.OPTION[kind]}"
+        labels = await async_get_translations(hass, hass.config.language, "options", [DOMAIN])
+        answer["configure"] = labels.get(option)
+    if card is None or not call.data["show"]:
+        return answer
+    try:
+        if kind == "radar":
+            content = live.radar_picture(hass, entry, answer, words)
+        elif code := cards.supported(coordinator.data, card["layout"]):
+            raise cards.Refused(code)
+        else:
+            content = cards.encode(card)
+        request = {"content": content, "presentation": "passive", "duration": live.SHOWN, "key": "couchloom"}
+        await send(hass, coordinator, "glance_show", request)
+    except cards.Refused as exc:
+        return {**answer, "code": exc.code}
+    except HomeAssistantError as exc:
+        return {**answer, "code": error_code(exc)}
+    return {**answer, "shown": True}
+
+
 async def _show_card(hass, coordinator, call):
     data = call.data
     default = "interactive" if data.get("builtin") == "media_results" else "passive"
@@ -539,6 +575,7 @@ async def _get_context(hass, coordinator, call):
 # assistant can act on is an answer with a `status` and a `code`, not an error.
 ANSWERS = {
     "get_context": (_plain(), _get_context),
+    "live_summary": (LIVE, _live_summary),
     "lookup_media": (LOOKUP, _lookup_media),
     "play_reference": (PLAY, _play_reference),
     "show_card": (SHOW_CARD, _show_card),

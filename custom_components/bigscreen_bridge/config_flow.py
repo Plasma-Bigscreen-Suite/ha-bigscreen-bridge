@@ -40,6 +40,14 @@ from .lookup import normalise
 CODE_FIELD = TextSelector(TextSelectorConfig(type=TextSelectorType.TEXT))
 URL_FIELD = TextSelector(TextSelectorConfig(type=TextSelectorType.URL))
 CAMERAS_FIELD = EntitySelector(EntitySelectorConfig(domain="camera", multiple=True))
+# The entities the live cards may read, by option; nothing else is ever read for them.
+LIVE_FIELDS = {
+    "live_alerts": EntitySelector(EntitySelectorConfig(domain=["sensor", "binary_sensor"], multiple=True)),
+    "live_radar": EntitySelector(EntitySelectorConfig(domain=["camera", "image"])),
+    "live_news": EntitySelector(EntitySelectorConfig(domain="event", multiple=True)),
+    "live_scores": EntitySelector(EntitySelectorConfig(domain="sensor", multiple=True)),
+    "live_traffic": EntitySelector(EntitySelectorConfig(domain="sensor", multiple=True)),
+}
 # Seconds a camera chosen in Camera on screen stays; 0 until dismissed, empty Glance's default (30).
 DURATION_FIELD = NumberSelector(
     NumberSelectorConfig(min=0, max=3600, step=1, mode=NumberSelectorMode.BOX, unit_of_measurement="s")
@@ -134,7 +142,9 @@ class OptionsFlow(config_entries.OptionsFlow):
     """A menu with a form for each group of options; a form leaves the options of the others alone."""
 
     async def async_step_init(self, user_input=None):
-        return self.async_show_menu(step_id="init", menu_options=["television", "channel_aliases"])
+        return self.async_show_menu(
+            step_id="init", menu_options=["television", "live_sources", "channel_aliases"]
+        )
 
     def _save(self, keys, data):
         """Replace the options `keys` by `data`; one that is not in `data` is removed."""
@@ -171,6 +181,17 @@ class OptionsFlow(config_entries.OptionsFlow):
             }
         )
         return self.async_show_form(step_id="television", data_schema=schema, errors=errors)
+
+    async def async_step_live_sources(self, user_input=None):
+        """The entities behind the cards for weather alerts, radar, headlines, scores and traffic."""
+        if user_input is not None:
+            return self._save(LIVE_FIELDS, {key: value for key, value in user_input.items() if value})
+        options = self.config_entry.options
+        schema = {
+            vol.Optional(key, description={"suggested_value": options.get(key)}): field
+            for key, field in LIVE_FIELDS.items()
+        }
+        return self.async_show_form(step_id="live_sources", data_schema=vol.Schema(schema))
 
     async def async_step_channel_aliases(self, user_input=None):
         """Other names for Flimmer's channels, as people say them."""

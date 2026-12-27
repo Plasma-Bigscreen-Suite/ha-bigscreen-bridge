@@ -46,6 +46,7 @@
         "description": "Choose what to change.",
         "menu_options": {
           "television": "Cameras and address",
+          "live_sources": "Live sources",
           "channel_aliases": "Channel aliases"
         }
       },
@@ -61,6 +62,24 @@
           "television_url": "The address and port the television uses to reach Home Assistant. Empty uses Home Assistant's internal URL.",
           "television_cameras": "Cameras the Camera on screen select offers (empty: every camera), and that a program on the television may show without an automation sending them first.",
           "camera_duration": "Seconds a camera chosen in Camera on screen stays; 0 keeps it until it is dismissed. Empty uses the television's default (30 seconds)."
+        }
+      },
+      "live_sources": {
+        "title": "Live sources",
+        "description": "The entities behind the cards for weather alerts, radar, headlines, scores and traffic. Only what you choose here is read; without a choice there is no such card.",
+        "data": {
+          "live_alerts": "Weather alerts",
+          "live_radar": "Weather radar",
+          "live_news": "News feeds",
+          "live_scores": "Teams",
+          "live_traffic": "Travel times"
+        },
+        "data_description": {
+          "live_alerts": "Sensors that are on, or count, while a weather alert is active. Not used when their last report is older than 30 minutes.",
+          "live_radar": "One camera or image with the radar picture. Not used when it is older than 30 minutes.",
+          "live_news": "Event entities of news feeds, such as those of Feedreader. Not used when their latest entry is older than 24 hours.",
+          "live_scores": "One sensor for each team, such as those of TeamTracker. Not used when their last report is older than 30 minutes.",
+          "live_traffic": "Travel time sensors, such as those of Waze Travel Time. Their names are shown, their origin and destination are not. Not used when their last report is older than 30 minutes."
         }
       },
       "channel_aliases": {
@@ -929,6 +948,20 @@
         }
       }
     },
+    "live_summary": {
+      "name": "Live summary",
+      "description": "Reads the sources chosen in this integration's options (Live sources) for weather alerts, the radar, headlines, scores or travel times, and shows them as a card when asked to. Without a chosen source the answer is not_configured and nothing is shown.",
+      "fields": {
+        "kind": {
+          "name": "Kind",
+          "description": "What to read."
+        },
+        "show": {
+          "name": "Show",
+          "description": "Also show it on the television (default off)."
+        }
+      }
+    },
     "lookup_media": {
       "name": "Look up media",
       "description": "Finds films, series and episodes in the library stored in Stremio, videos on YouTube, channels in Flimmer, or music in Music Assistant, and returns a short-lived reference for each. It plays nothing. Looking on YouTube opens the search on the television.",
@@ -1065,7 +1098,22 @@
         "nobody": "Nobody",
         "not_requested": "Not requested",
         "track": "Song",
-        "playlist": "Playlist"
+        "playlist": "Playlist",
+        "live_alerts": "Weather alerts",
+        "live_radar": "Radar",
+        "live_news": "Headlines",
+        "live_scores": "Scores",
+        "live_traffic": "Travel times",
+        "until": "until {time}",
+        "updated": "Updated {time}",
+        "updated_between": "Updated between {first} and {last}",
+        "partial": "Some sources did not answer",
+        "no_alerts": "No active alerts",
+        "distance": "Distance",
+        "game_pre": "Upcoming",
+        "game_in": "In play",
+        "game_post": "Final",
+        "game_bye": "No game this week"
       }
     },
     "media_kind": {
@@ -1079,6 +1127,15 @@
         "artist": "Artist",
         "album": "Album",
         "playlist": "Playlist"
+      }
+    },
+    "live_kind": {
+      "options": {
+        "alerts": "Weather alerts",
+        "radar": "Weather radar",
+        "news": "Headlines",
+        "scores": "Scores",
+        "traffic": "Travel times"
       }
     }
   },

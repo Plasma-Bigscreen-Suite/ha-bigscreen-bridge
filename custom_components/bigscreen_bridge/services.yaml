@@ -525,6 +525,22 @@ show_card:
       example: "couchloom"
       selector:
         text: {}
+live_summary:
+  target:
+    entity:
+      integration: "bigscreen_bridge"
+  fields:
+    kind:
+      required: true
+      example: "scores"
+      selector:
+        select:
+          options: ["alerts", "radar", "news", "scores", "traffic"]
+          translation_key: "live_kind"
+    show:
+      example: true
+      selector:
+        boolean: {}
 lookup_media:
   target:
     entity:

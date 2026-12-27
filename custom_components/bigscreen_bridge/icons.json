@@ -121,6 +121,9 @@
     "show_card": {
       "service": "mdi:card-text-outline"
     },
+    "live_summary": {
+      "service": "mdi:newspaper-variant-outline"
+    },
     "lookup_media": {
       "service": "mdi:movie-search-outline"
     },

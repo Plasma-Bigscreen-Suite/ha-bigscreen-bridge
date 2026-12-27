@@ -214,6 +214,55 @@ MUSIC_SEARCH = {
 }
 
 
+# Attributes of the entities behind the live cards. The names are those in the sources of the
+# integrations (feedreader, waze_travel_time and meteoalarm in Home Assistant, and the add-ons
+# nws_alerts and TeamTracker); every value is made up, none is from a real house.
+LIVE_FEED = {
+    "title": "Bridge reopens",
+    "link": "https://news.example/bridge",
+    "description": "<p>Summary</p>",
+    "content": "<p>Body</p>",
+}
+LIVE_ALERT = {  # meteoalarm: one alert as the entity's own attributes
+    "event": "Orange wind warning",
+    "headline": "Wind",
+    "severity": "Severe",
+    "expires": "2026-12-26T21:00:00+00:00",
+}
+LIVE_ALERTS = {  # nws_alerts: a list, its names in upper case
+    "Alerts": [
+        {
+            "Event": "Winter Storm Warning",
+            "Severity": "Severe",
+            "Expires": "2026-12-26T20:00:00+00:00",
+            "Ends": "2026-12-27T03:00:00+00:00",
+            "Description": "Text",
+        },
+        {"Event": "Wind Advisory", "Severity": "Moderate", "Expires": "2026-12-26T18:00:00Z", "Ends": None},
+    ],
+}
+LIVE_TEAM = {
+    "team_abbr": "OWL",
+    "team_name": "Owls",
+    "team_score": 21,
+    "opponent_abbr": "FOX",
+    "opponent_name": "Foxes",
+    "opponent_score": 14,
+    "clock": "4:21",
+    "date": "2026-12-26T13:00Z",
+    "event_url": "https://sport.example/1",
+}
+LIVE_TRAVEL = {
+    "friendly_name": "Commute",
+    "unit_of_measurement": "min",
+    "duration": 34.4,
+    "distance": 21.7,
+    "route": "A1",
+    "origin": "1 Example Street",
+    "destination": "2 Sample Road",
+}
+
+
 def media_tv(**vacuumtube):
     """A television with Stremio's library and VacuumTube open, nothing playing."""
     video = {"browse": False, "content_types": ["youtube_video", "youtube_playlist", "youtube_search"]}

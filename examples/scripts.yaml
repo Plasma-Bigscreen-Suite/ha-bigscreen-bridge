@@ -866,3 +866,37 @@ couchloom_show_results:
       response_variable: result
     - stop: ""
       response_variable: result
+
+couchloom_live:
+  alias: Couchloom live
+  mode: queued
+  description: >-
+    Reads weather alerts, the weather radar, news headlines, scores or travel times from the sources
+    the owner chose, and shows them on the TV when asked to. With not_configured, say which option is
+    missing and make nothing up. as_of says how old it is.
+  fields:
+    kind:
+      name: Kind
+      description: What to read.
+      required: true
+      selector:
+        select:
+          options: [alerts, radar, news, scores, traffic]
+    show:
+      name: Show
+      description: True to show it on the TV too. The radar is a picture, so it needs this.
+      selector:
+        boolean: {}
+    area:
+      name: Room
+      description: Room of the TV. Leave out when there is one TV.
+      selector:
+        area: {}
+  sequence:
+    - action: bigscreen_bridge.live_summary
+      data: >-
+        {{ dict({'kind': kind, 'show': show | default(false, true)},
+                **({'area_id': area} if area is defined else {})) }}
+      response_variable: result
+    - stop: ""
+      response_variable: result
