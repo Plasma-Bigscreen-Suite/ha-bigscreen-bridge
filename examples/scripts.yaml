@@ -736,9 +736,9 @@ couchloom_find_media:
   alias: Couchloom find media
   mode: queued
   description: >-
-    Finds films, series and episodes in the Stremio library, or YouTube videos, in order, each with a
-    reference to play it. It plays nothing; a YouTube lookup opens the search on the TV. An episode
-    needs series title, season and episode. One lookup at a time: a new one ends the last one's
+    Finds films, series and episodes in the Stremio library, TV channels, music or YouTube videos,
+    each with a reference to play it. Plays nothing; a YouTube lookup opens the search on the TV. An
+    episode needs title, season and episode. One lookup at a time: a new one ends the last one's
     references.
   # Home Assistant writes traces to disk, and these would hold references. docs/couchloom.md says
   # where else references go.
@@ -751,10 +751,12 @@ couchloom_find_media:
       required: true
       selector:
         select:
-          options: [movie, series, episode, youtube]
+          options:
+            [movie, series, episode, youtube, channel, track, artist, album, playlist]
     query:
       name: Title
-      description: The title, or the words to search YouTube for.
+      description: >-
+        The title, the words to search YouTube or music for, or a channel's full name.
       required: true
       selector:
         text: {}

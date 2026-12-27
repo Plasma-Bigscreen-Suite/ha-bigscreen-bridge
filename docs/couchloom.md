@@ -69,6 +69,17 @@ A lookup reads the first 200 entries of the Stremio library; a title further bac
 library an episode is not looked up directly, since another series of that name could be further back: the
 answer is the series, to choose from.
 
+Channels come from Flimmer, when it offers channel control; without it the answer is `unavailable`,
+`flimmer_no_control`. A channel is found by its full name only, upper and lower case apart, never by a
+similar one. Other names go into the integration's options (Configure -> Channel aliases). Several channels
+of one name are all returned, with their number as `channel`. The first 1000 channels are read, and the list
+is kept for five minutes.
+
+Songs, artists, albums and playlists come from Music Assistant's own search, for the player that Couchside
+uses, and play on that player. Without it the answer is `unavailable`, `music_assistant_absent`. `playing`
+needs Music Assistant to report the very item that was asked for; for an artist, album or playlist it may
+name the song instead, and then the answer stays `requested` although the music plays.
+
 Cards (`show_card`) need a bridge and a Glance that offer them; otherwise the answer is `unavailable`
 with `glance_absent`, `cards_unsupported` or `layout_unsupported`, and nothing is sent. A card is
 plain text, numbers and pictures: markup, addresses and actions in it are refused or shown as text.

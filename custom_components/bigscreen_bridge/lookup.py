@@ -1,22 +1,33 @@
 """Looking media up for an assistant: bounded results, each with a short-lived reference.
 
 Films, series and episodes come from the library stored in Stremio, videos from the search
-VacuumTube shows (opening it is the one lookup that changes the screen). Nothing here plays
-anything: `playback.py` does, for a reference handed out here.
+VacuumTube shows (opening it is the one lookup that changes the screen), channels from Flimmer,
+and songs, artists, albums and playlists from Music Assistant, which owns the television's music.
+Nothing here plays anything: `playback.py` does, for a reference handed out here.
 """
 
 import asyncio
 import re
 import unicodedata
 from dataclasses import replace
+from time import monotonic
+
+from homeassistant.exceptions import HomeAssistantError, ServiceNotFound
+from homeassistant.helpers import entity_registry as er
 
 from .client import ERRORS, BridgeClientError, code_of, status_of
-from .context import IMDB, application, clean
+from .context import IMDB, application, clean, section
+from .media_player import couchside_music
 from .references import TTL, Target, store
 
 PAGE, PAGES = 50, 4  # how much of a library is read: its first 200 entries
 DEADLINE = 45.0  # seconds a lookup may take in all: somebody is waiting for the spoken answer
 READS, READ_PAUSE = 3, 1.5  # reads of a search's results, and the seconds between them
+CHANNEL_PAGES = 20  # of PAGE channels each: Flimmer's first 1000
+CHANNELS_LAST = 300.0  # seconds the channel list is kept
+APPS = {"youtube": "vacuumtube", "channel": "flimmer"}  # where a kind is found, if not in Stremio
+# kind -> the key of its list in Music Assistant's answer
+MUSIC = {"track": "tracks", "artist": "artists", "album": "albums", "playlist": "playlists"}
 VIDEO_ID = re.compile(r"[A-Za-z0-9_-]{11}")
 FACTS = ("year", "artist", "channel", "season", "episode")
 # What the bridge refuses a read of the search results with -> the answer's code.
@@ -171,15 +182,115 @@ async def _youtube(hass, coordinator, user_id, query, limit):
     return _found(hass, coordinator, user_id, targets)
 
 
-async def lookup(hass, coordinator, user_id, kind, query, limit, season=None, episode=None):
-    """The `lookup_media` answer for one television."""
-    app = application(coordinator.data, "vacuumtube" if kind == "youtube" else "stremio")
+async def _read_channels(coordinator):
+    """((name, id, number) of Flimmer's channels, whether its catalogue is still loading)."""
+    found, offset, loading = [], 0, False
+    for _ in range(CHANNEL_PAGES):
+        page = await coordinator.client.command("browse", app="flimmer", offset=offset, limit=PAGE)
+        try:
+            loading = loading or page.get("loading") is True
+            for item in page["items"]:
+                if not isinstance(item["id"], str):
+                    raise ValueError("Invalid channel")
+                if name := clean(item["name"]):
+                    found.append((name, item["id"], clean(str(item.get("number") or ""), 16)))
+            offset = page["next_offset"]
+            if offset is None:
+                break
+            if type(offset) is not int:
+                raise ValueError("Invalid page continuation")
+        except (AttributeError, KeyError, TypeError, ValueError) as exc:
+            raise BridgeClientError("Invalid channel page", "invalid_response") from exc
+    return found, loading
+
+
+async def _channels(coordinator, query, limit):
+    """The channels with exactly this name, or with the name the owner gave this alias.
+
+    Nothing close is offered: a wrong channel is worse than a question.
+    """
+    now = monotonic()
+    if coordinator.channels is None or now >= coordinator.channels[0]:
+        channels, loading = await _read_channels(coordinator)
+        coordinator.channels = None if loading else (now + CHANNELS_LAST, channels)
+    else:
+        (_, channels), loading = coordinator.channels, False
+    aliases = coordinator.entry.options.get("channel_aliases", {})
+    said = normalise(query)
+    alias = next((normalise(name) for alias, name in aliases.items() if normalise(alias) == said), None)
+    for wanted in filter(None, (said, alias)):
+        chosen = [channel for channel in channels if normalise(channel[0]) == wanted]
+        if chosen:
+            return [
+                Target("flimmer", "channel", channel_id, name, "channel", {"channel": number})
+                for name, channel_id, number in chosen[:limit]
+            ]
+    if loading:
+        raise BridgeClientError("Flimmer is loading its channels", "not_ready")
+    return []
+
+
+def _music_target(kind, item):
+    """A row of Music Assistant's answer as a target, or None when it cannot be played or named."""
+    item = section(item)
+    uri, title, version = item.get("uri"), clean(item.get("name")), clean(item.get("version"))
+    if not isinstance(uri, str) or not uri or not title:
+        return None
+    if version and normalise(version) not in normalise(title):
+        title = clean(f"{title} ({version})")
+    artists = item.get("artists")
+    names = [clean(section(a).get("name")) for a in artists] if isinstance(artists, list) else []
+    return Target("music", "music", uri, title, kind, {"artist": clean(", ".join(filter(None, names)))})
+
+
+async def _music(hass, coordinator, kind, query, limit, context):
+    """Music Assistant's own search, in its order: (targets, None), or ([], the refusal)."""
+    player = couchside_music(hass, coordinator.data)
+    registered = player and er.async_get(hass).async_get(player.entity_id)
+    if not registered or not registered.config_entry_id:
+        return [], ("unavailable", "music_assistant_absent")
+    try:
+        answer = await hass.services.async_call(
+            "music_assistant",
+            "search",
+            {
+                "config_entry_id": registered.config_entry_id,
+                "name": query,
+                "media_type": [kind],
+                "limit": limit,
+            },
+            blocking=True,
+            return_response=True,
+            context=context,
+        )
+    except ServiceNotFound:
+        return [], ("unavailable", "music_assistant_absent")
+    except HomeAssistantError:
+        return [], ("error", "music_search_failed")
+    items = section(answer).get(MUSIC[kind])
+    if not isinstance(items, list):
+        return [], ("error", "invalid_response")
+    return [target for item in items if (target := _music_target(kind, item))][:limit], None
+
+
+def _unable(coordinator, kind):
+    """The code that says why this television has no such lookup, or None."""
+    app = application(coordinator.data, APPS.get(kind, "stremio"))
     if not app.get("installed"):
-        return nothing("unavailable", "app_not_installed")
+        return "app_not_installed"
     if kind == "youtube" and "youtube_search" not in app.get("content_types", []):
-        return nothing("unavailable", "unsupported")
-    if kind != "youtube" and not app.get("browse"):
-        return nothing("unavailable", "no_library")
+        return "unsupported"
+    if kind == "channel" and "flimmer_channel" not in app.get("content_types", []):
+        return "flimmer_no_control"
+    if kind not in APPS and not app.get("browse"):
+        return "no_library"
+    return None
+
+
+async def lookup(hass, coordinator, user_id, kind, query, limit, season=None, episode=None, *, context=None):
+    """The `lookup_media` answer for one television. `context`: of the call, for Music Assistant."""
+    if kind not in MUSIC and (code := _unable(coordinator, kind)):
+        return nothing("unavailable", code)
     deadline, late = asyncio.timeout(DEADLINE), "error"
     try:
         async with deadline:
@@ -188,7 +299,14 @@ async def lookup(hass, coordinator, user_id, kind, query, limit, season=None, ep
                 await coordinator.client.command("open", app="vacuumtube", **search)
                 late = "search_opened"  # which stays true when its results take too long
                 return await _youtube(hass, coordinator, user_id, query, limit)
-            targets = await _stremio(coordinator, kind, query, limit, season, episode)
+            if kind in MUSIC:
+                targets, refusal = await _music(hass, coordinator, kind, query, limit, context)
+                if refusal:
+                    return nothing(*refusal)
+            elif kind == "channel":
+                targets = await _channels(coordinator, query, limit)
+            else:
+                targets = await _stremio(coordinator, kind, query, limit, season, episode)
     except ERRORS as exc:
         if deadline.expired():
             return nothing(late, "lookup_timeout")

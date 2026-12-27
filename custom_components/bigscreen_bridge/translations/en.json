@@ -43,6 +43,14 @@
     "step": {
       "init": {
         "title": "Television settings",
+        "description": "Choose what to change.",
+        "menu_options": {
+          "television": "Cameras and address",
+          "channel_aliases": "Channel aliases"
+        }
+      },
+      "television": {
+        "title": "Cameras and address",
         "description": "How the television reaches Home Assistant for camera overlays, and which cameras it may ask for by itself.",
         "data": {
           "television_url": "Home Assistant address for the television",
@@ -54,10 +62,21 @@
           "television_cameras": "Cameras the Camera on screen select offers (empty: every camera), and that a program on the television may show without an automation sending them first.",
           "camera_duration": "Seconds a camera chosen in Camera on screen stays; 0 keeps it until it is dismissed. Empty uses the television's default (30 seconds)."
         }
+      },
+      "channel_aliases": {
+        "title": "Channel aliases",
+        "description": "Other names for Flimmer's channels, as people say them when they ask for one.",
+        "data": {
+          "channel_aliases": "Aliases"
+        },
+        "data_description": {
+          "channel_aliases": "One line for each, the alias first: \"the news: News One HD\". The name must be the one Flimmer shows; upper and lower case do not matter. At most 100, each up to 64 characters."
+        }
       }
     },
     "error": {
-      "invalid_url": "Enter an http(s) address without a path, query, or credentials"
+      "invalid_url": "Enter an http(s) address without a path, query, or credentials",
+      "invalid_aliases": "Enter at most 100 lines of alias and channel name, each 1 to 64 characters, and no alias twice"
     }
   },
   "entity": {
@@ -912,7 +931,7 @@
     },
     "lookup_media": {
       "name": "Look up media",
-      "description": "Finds films, series and episodes in the library stored in Stremio, or videos on YouTube, and returns a short-lived reference for each. It plays nothing. Looking on YouTube opens the search on the television.",
+      "description": "Finds films, series and episodes in the library stored in Stremio, videos on YouTube, channels in Flimmer, or music in Music Assistant, and returns a short-lived reference for each. It plays nothing. Looking on YouTube opens the search on the television.",
       "fields": {
         "kind": {
           "name": "Kind",
@@ -920,7 +939,7 @@
         },
         "query": {
           "name": "Title",
-          "description": "The title or the words to search for."
+          "description": "The title or the words to search for; for a channel its full name or an alias from the options."
         },
         "limit": {
           "name": "Limit",
@@ -1044,7 +1063,9 @@
         "yes": "Yes",
         "no": "No",
         "nobody": "Nobody",
-        "not_requested": "Not requested"
+        "not_requested": "Not requested",
+        "track": "Song",
+        "playlist": "Playlist"
       }
     },
     "media_kind": {
@@ -1052,7 +1073,12 @@
         "movie": "Film",
         "series": "Series",
         "episode": "Episode",
-        "youtube": "YouTube video"
+        "youtube": "YouTube video",
+        "channel": "TV channel",
+        "track": "Song",
+        "artist": "Artist",
+        "album": "Album",
+        "playlist": "Playlist"
       }
     }
   },

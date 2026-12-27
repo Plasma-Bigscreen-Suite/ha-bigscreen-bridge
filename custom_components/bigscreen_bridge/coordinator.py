@@ -45,6 +45,7 @@ class BridgeCoordinator(DataUpdateCoordinator):
         self.diagnostics_at = 0.0
         self.event_listeners = []  # callables (event name, data) of the event entities
         self.sent_cameras = set()  # cameras sent to this television since the entry was loaded
+        self.channels = None  # (until when, Flimmer's channels) of the latest lookup, see lookup.py
         self.selections = deque(maxlen=SEEN)  # request ids of the latest selections on the TV
         self.refused = False  # the TV's certificate changed: no more connections until paired again
         # The entry as this coordinator uses it; a change to anything else reloads the entry.

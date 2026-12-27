@@ -268,7 +268,7 @@ snapshot, signed as Home Assistant's read-only content user. The links last for 
 overlay's duration plus a minute, at most an hour; Glance asks for new ones when they
 run out.
 
-Three options, under **Configure** on the integration:
+Three options, under **Configure** -> **Cameras and address** on the integration:
 - **Home Assistant address for the television**: the address the TV uses to reach
   Home Assistant, for example `http://homeassistant.local:8123`. Empty uses Home
   Assistant's internal URL.

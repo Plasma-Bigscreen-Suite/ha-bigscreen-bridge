@@ -22,7 +22,7 @@ from .camera_sources import fill_sources
 from .client import ERRORS, code_of, status_of
 from .const import AMBIENT_CHOICES, DOMAIN
 from .context import build_context
-from .lookup import lookup
+from .lookup import MUSIC, lookup
 from .media_player import couchside_music
 from .playback import play
 from .references import store
@@ -505,7 +505,7 @@ LOOKUP = vol.All(
     vol.Schema(
         {
             **TARGET_FIELDS,
-            vol.Required("kind"): vol.In(["movie", "series", "episode", "youtube"]),
+            vol.Required("kind"): vol.In(["movie", "series", "episode", "youtube", "channel", *MUSIC]),
             vol.Required("query"): TITLE,
             vol.Optional("limit", default=5): number(1, 8, integer=True),
             vol.Optional("season"): number(1, 999, integer=True),
@@ -518,7 +518,7 @@ LOOKUP = vol.All(
 
 async def _lookup_media(hass, coordinator, call):
     wanted = _passthrough(call.data)
-    return await lookup(hass, coordinator, call.context.user_id, **wanted)
+    return await lookup(hass, coordinator, call.context.user_id, **wanted, context=call.context)
 
 
 PLAY = vol.Schema(
@@ -527,7 +527,8 @@ PLAY = vol.Schema(
 
 
 async def _play_reference(hass, coordinator, call):
-    return await play(hass, coordinator, call.context.user_id, call.data["ref"], call.data["resume"])
+    ref, resume = call.data["ref"], call.data["resume"]
+    return await play(hass, coordinator, call.context.user_id, ref, resume, context=call.context)
 
 
 async def _get_context(hass, coordinator, call):

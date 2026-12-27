@@ -535,7 +535,8 @@ lookup_media:
       example: "movie"
       selector:
         select:
-          options: ["movie", "series", "episode", "youtube"]
+          options:
+            ["movie", "series", "episode", "youtube", "channel", "track", "artist", "album", "playlist"]
           translation_key: "media_kind"
     query:
       required: true

@@ -266,10 +266,25 @@ async def test_reauth_cannot_reach_a_stopped_bridge(hass, fake_bridge, setup_ent
     assert result["errors"] == {"base": "cannot_connect"}
 
 
+async def options_step(hass, entry, step):
+    """The options flow with the form of one entry of its menu open."""
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    assert result["type"] is FlowResultType.MENU
+    assert step in result["menu_options"]
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": step})
+    assert (result["type"], result["step_id"]) == (FlowResultType.FORM, step)
+    return result
+
+
+async def save(hass, entry, step, data):
+    result = await options_step(hass, entry, step)
+    result = await hass.config_entries.options.async_configure(result["flow_id"], data)
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    await hass.async_block_till_done()
+
+
 async def test_options_set_the_television_address_and_cameras(hass, fake_bridge, setup_entry):
-    result = await hass.config_entries.options.async_init(setup_entry.entry_id)
-    assert result["type"] is FlowResultType.FORM
-    assert result["step_id"] == "init"
+    result = await options_step(hass, setup_entry, "television")
     result = await hass.config_entries.options.async_configure(
         result["flow_id"], {"television_url": "ftp://ha.local", "television_cameras": []}
     )
@@ -286,7 +301,7 @@ async def test_options_set_the_television_address_and_cameras(hass, fake_bridge,
     await hass.async_block_till_done()
 
     # An empty address removes it; the cameras field defaults to the saved list.
-    result = await hass.config_entries.options.async_init(setup_entry.entry_id)
+    result = await options_step(hass, setup_entry, "television")
     result = await hass.config_entries.options.async_configure(result["flow_id"], {})
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert setup_entry.options == {"television_cameras": ["camera.door"]}
@@ -294,13 +309,77 @@ async def test_options_set_the_television_address_and_cameras(hass, fake_bridge,
 
 
 async def test_options_set_how_long_a_chosen_camera_stays(hass, fake_bridge, setup_entry):
-    result = await hass.config_entries.options.async_init(setup_entry.entry_id)
+    result = await options_step(hass, setup_entry, "television")
     result = await hass.config_entries.options.async_configure(result["flow_id"], {"camera_duration": 0.0})
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert setup_entry.options == {"television_cameras": [], "camera_duration": 0}
     await hass.async_block_till_done()
     # Left empty, the television's default applies again.
-    result = await hass.config_entries.options.async_init(setup_entry.entry_id)
+    result = await options_step(hass, setup_entry, "television")
     result = await hass.config_entries.options.async_configure(result["flow_id"], {})
     assert setup_entry.options == {"television_cameras": []}
+    await hass.async_block_till_done()
+
+
+async def test_options_menu_keeps_every_other_option(hass, fake_bridge, setup_entry):
+    """Each form saves its own options and leaves those of the others, and unknown ones, alone."""
+    aliases = {"the news": "News One HD"}
+    hass.config_entries.async_update_entry(setup_entry, options={"other": 1})
+    await hass.async_block_till_done()
+    await save(hass, setup_entry, "channel_aliases", {"channel_aliases": aliases})
+    await save(hass, setup_entry, "television", {"television_url": "http://ha.local:8123"})
+    television = {"television_url": "http://ha.local:8123", "television_cameras": []}
+    assert setup_entry.options == {"other": 1, "channel_aliases": aliases, **television}
+    await save(hass, setup_entry, "television", {})
+    assert setup_entry.options == {"other": 1, "channel_aliases": aliases, "television_cameras": []}
+    await save(hass, setup_entry, "channel_aliases", {"channel_aliases": {}})
+    assert setup_entry.options == {"other": 1, "television_cameras": []}
+
+
+async def test_existing_options_keep_their_keys_and_values(hass, fake_bridge, setup_entry):
+    options = {
+        "television_url": "http://ha.local:8123",
+        "television_cameras": ["camera.door"],
+        "camera_duration": 45,
+    }
+    hass.config_entries.async_update_entry(setup_entry, options=options)
+    await hass.async_block_till_done()
+    result = await options_step(hass, setup_entry, "television")
+    shown = {
+        str(key): key.description["suggested_value"] if key.description else key.default()
+        for key in result["data_schema"].schema
+    }
+    assert shown == options
+    await save(hass, setup_entry, "television", options)
+    assert setup_entry.options == options
+
+
+@pytest.mark.parametrize(
+    "aliases",
+    [
+        {str(n): "News" for n in range(101)},
+        {"x" * 65: "News"},
+        {"news": "x" * 65},
+        {"news": ""},
+        {"": "News"},
+        {"?!": "News"},
+        {"news": 1},
+        {1: "News"},
+        {"news": {"a": 1}},
+        {"news": "a\u0000b"},
+        {"The news": "One", "the  NEWS": "Two"},
+        ["news"],
+        "news",
+    ],
+)
+async def test_aliases_are_bounded(hass, fake_bridge, setup_entry, aliases):
+    result = await options_step(hass, setup_entry, "channel_aliases")
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"channel_aliases": aliases}
+    )
+    assert result["errors"] == {"channel_aliases": "invalid_aliases"}
+    most = {f"alias {n}": "News" for n in range(99)} | {"x" * 64: "y" * 64}
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"channel_aliases": most})
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert setup_entry.options == {"channel_aliases": most}
     await hass.async_block_till_done()

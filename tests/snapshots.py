@@ -160,6 +160,60 @@ VIDEOS = [
 ]
 
 
+def channels(*names, **more):
+    """An answer to Flimmer's `browse`: channels numbered from 1, paged as the request asks."""
+    items = [{"id": f"channel-{n:064x}", "name": name, "number": str(n)} for n, name in enumerate(names, 1)]
+
+    def browse(request):
+        start, end = request["offset"], request["offset"] + request["limit"]
+        return {
+            "items": items[start:end],
+            "total": len(items),
+            "loading": False,
+            "next_offset": end if end < len(items) else None,
+            **more,
+        }
+
+    return browse
+
+
+def _music(kind, uri, name, version="", **more):
+    return {"media_type": kind, "uri": uri, "name": name, "version": version, "image": None, **more}
+
+
+# The answer of Home Assistant's `music_assistant.search`, as its own tests have it (2026.12): every
+# list is there, and `version` may repeat what the name says.
+MUSIC_SEARCH = {
+    "albums": [
+        _music(
+            "album",
+            "library://album/396",
+            "Synth Punk EP",
+            artists=[_music("artist", "library://artist/289", "A Space Love Adventure")],
+            discart_image=None,
+            explicit=False,
+            favorite=False,
+        ),
+        _music(
+            "album",
+            "library://album/95",
+            "Synthwave (The 80S Revival)",
+            "The 80S Revival",
+            artists=[_music("artist", "library://artist/96", "Various Artists")],
+            discart_image=None,
+            explicit=False,
+            favorite=None,
+        ),
+    ],
+    "artists": [],
+    "audiobooks": [],
+    "playlists": [],
+    "podcasts": [],
+    "radio": [],
+    "tracks": [],
+}
+
+
 def media_tv(**vacuumtube):
     """A television with Stremio's library and VacuumTube open, nothing playing."""
     video = {"browse": False, "content_types": ["youtube_video", "youtube_playlist", "youtube_search"]}
