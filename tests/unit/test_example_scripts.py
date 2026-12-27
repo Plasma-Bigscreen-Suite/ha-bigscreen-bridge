@@ -8,6 +8,7 @@ fixed map. They read templates and do not run them; what a script does with forg
 tested in tests/component/test_assist_tools.py.
 """
 
+import re
 from pathlib import Path
 
 import pytest
@@ -251,3 +252,14 @@ def test_the_check_finds_what_a_caller_could_steer(steps, found):
 @pytest.mark.parametrize("name", SCRIPTS)
 def test_a_second_call_is_never_dropped(name):
     assert SCRIPTS[name]["mode"] == ("parallel" if name == "couchloom_tv_context" else "queued")
+
+
+def test_what_the_owner_fills_in_cannot_exist_by_chance():
+    """Pasted as it is, a script must not open a real camera or read a real zone."""
+    text = (Path(__file__).parents[2] / "examples" / "scripts.yaml").read_text()
+    own = re.findall(
+        r"\b(?:camera|climate|light|switch|scene|sensor|image)\.(?!turn_)[a-z0-9_]*[a-z0-9]\b", text
+    )
+    assert own and all("replace_me" in entity_id for entity_id in own)
+    hosts = re.findall(r"https?://([^:/\s]+)", text)
+    assert hosts and all(host.endswith(".invalid") for host in hosts)

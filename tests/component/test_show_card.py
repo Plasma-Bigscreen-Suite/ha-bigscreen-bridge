@@ -291,7 +291,7 @@ async def test_camera_script_opens_the_fullscreen_camera(
 ):
     api = await assist_api(hass, hass_admin_user, "couchloom_show_camera")
     found = await call(api, "couchloom_show_camera", camera="Front door")
-    assert found["televisions"][0]["ok"] is True
+    assert found == {"status": "requested", "code": None, "tv": "Living room TV"}
     sent = fake_bridge.commands[-1]
     assert (sent["command"], sent["experience"], sent["presentation"]) == (
         "glance_open",

@@ -33,6 +33,7 @@ HOUSEHOLD = {
     "couchloom_ambient": ({"command": "start"}, "ambient_start"),
     "couchloom_overlay": ({"command": "dismiss"}, "glance_dismiss"),
     "couchloom_dashboard": ({"dashboard": "Home"}, "glance_open"),
+    "couchloom_tv_launch": ({"application": "flimmer"}, "focus"),
     "couchloom_backlight": ({"setting": "video"}, "hyperhdr_light"),
     "couchloom_music_lights": ({"setting": "off"}, "ledfx_light"),
     "couchloom_cast": ({"command": "pause"}, "cast_control"),
@@ -66,7 +67,7 @@ def obeys(bridge):
         await bridge.push()
         return {}
 
-    quiet = ("ambient_start", "ambient_stop", "cast_stop", "cast_control", "open")
+    quiet = ("ambient_start", "ambient_stop", "cast_stop", "cast_control", "open", "focus")
     glance = ("glance_open", "glance_dismiss", "glance_expand", "glance_minimize")
     bridge.results.update({key: {} for key in quiet + glance})
     bridge.results.update(
@@ -121,7 +122,14 @@ async def test_what_the_tv_was_told_is_not_called_done(hass, hass_admin_user, fa
 
 
 @pytest.mark.parametrize(
-    "name", ["couchloom_ambient", "couchloom_overlay", "couchloom_dashboard", "couchloom_cast"]
+    "name",
+    [
+        "couchloom_ambient",
+        "couchloom_overlay",
+        "couchloom_dashboard",
+        "couchloom_cast",
+        "couchloom_tv_launch",
+    ],
 )
 @pytest.mark.parametrize(
     ("code", "status"),

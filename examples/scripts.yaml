@@ -137,7 +137,15 @@ couchloom_tv_launch:
     - action: bigscreen_bridge.launch_application
       data: >-
         {{ dict({'application': application}, **({'area_id': area} if area is defined else {})) }}
-      response_variable: result
+      response_variable: done
+    # What the TV was told is not what it does: `requested` is the most that is known.
+    - variables:
+        result: >-
+          {% set row = done.televisions[0] %}
+          {% set code = none if row.ok else row.error.code %}
+          {{ {'status': 'requested' if row.ok or code == 'command_timeout'
+              else 'unavailable' if code in ('busy', 'locked', 'not_ready', 'unavailable', 'unsupported')
+              else 'error', 'code': code, 'tv': tv.tv} }}
     - stop: ""
       response_variable: result
 
@@ -168,6 +176,15 @@ couchloom_tv_volume:
       selector:
         area: {}
   sequence:
+    # Keep this step first: here no argument of a tool call can replace the steps.
+    - variables:
+        steps: {up: 5, down: -5}
+    - if: "{{ change is defined and (change is not string or change not in steps) }}"
+      then:
+        - variables:
+            result: "{{ {'status': 'error', 'code': 'invalid_change'} }}"
+        - stop: ""
+          response_variable: result
     - action: bigscreen_bridge.get_context
       data: "{{ {'area_id': area} if area is defined else {} }}"
       response_variable: tv
@@ -201,7 +218,7 @@ couchloom_tv_volume:
     - variables:
         wanted: >-
           {% if percent is defined %}{{ [0, [100, percent | round | int] | min] | max }}
-          {% elif change is defined %}{{ [0, [100, before + (5 if change == 'up' else -5)] | min] | max }}
+          {% elif change is defined %}{{ [0, [100, before + steps[change]] | min] | max }}
           {% else %}{{ before }}{% endif %}
     - if: "{{ wanted != before }}"
       then:
@@ -654,8 +671,8 @@ couchloom_climate_card:
     # Keep this step first: here no argument of a tool call can replace the list.
     - variables:
         zones:
-          Upstairs: climate.upstairs
-          Downstairs: climate.downstairs
+          Upstairs: climate.replace_me_1
+          Downstairs: climate.replace_me_2
     - variables:
         rows: >-
           {% set ns = namespace(measured=[], target=[], mode=[]) %}
@@ -708,8 +725,8 @@ couchloom_show_camera:
     # Keep this step first: here no argument of a tool call can replace the list.
     - variables:
         cameras:
-          Front door: camera.front_door
-          Garden: camera.garden
+          Front door: camera.replace_me_1
+          Garden: camera.replace_me_2
     - if: "{{ camera not in cameras }}"
       then:
         - variables:
@@ -728,7 +745,15 @@ couchloom_show_camera:
       data: >-
         {{ dict({'experience': 'camera', 'camera_entity': cameras[camera], 'presentation': 'fullscreen'},
                 **({'area_id': area} if area is defined else {})) }}
-      response_variable: result
+      response_variable: done
+    # What the TV was told is not what it does: `requested` is the most that is known.
+    - variables:
+        result: >-
+          {% set row = done.televisions[0] %}
+          {% set code = none if row.ok else row.error.code %}
+          {{ {'status': 'requested' if row.ok or code == 'command_timeout'
+              else 'unavailable' if code in ('busy', 'locked', 'not_ready', 'unavailable', 'unsupported')
+              else 'error', 'code': code, 'tv': tv.tv} }}
     - stop: ""
       response_variable: result
 
@@ -1023,8 +1048,8 @@ couchloom_dashboard:
     # Keep this step first: here no argument of a tool call can replace the list.
     - variables:
         dashboards:
-          Home: http://homeassistant.local:8123/lovelace/home
-          Energy: http://homeassistant.local:8123/energy
+          Home: http://replace-me.invalid:8123/lovelace/home
+          Energy: http://replace-me.invalid:8123/energy
     - if: "{{ dashboard not in dashboards }}"
       then:
         - variables:

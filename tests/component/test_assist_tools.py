@@ -28,13 +28,23 @@ from .test_camera_picker import cameras  # noqa: F401  (a fixture)
 
 FILE = Path(__file__).parents[2] / "examples" / "scripts.yaml"
 SCRIPTS = yaml.safe_load(FILE.read_text())
+OWN = {
+    "camera.replace_me_1": "camera.front_door",
+    "camera.replace_me_2": "camera.garden",
+    "climate.replace_me_1": "climate.upstairs",
+    "climate.replace_me_2": "climate.downstairs",
+}
 
 
 async def assist_api(hass, user, *exposed):
     """The Assist API as the default agent gets it, with these scripts of the example file exposed."""
     assert await async_setup_component(hass, "homeassistant", {})
     assert await async_setup_component(hass, "llm", {})
-    assert await async_setup_component(hass, "script", {"script": yaml.safe_load(FILE.read_text())})
+    filled = FILE.read_text()
+    for part, own in OWN.items():  # the parts that are the owner's to fill in
+        assert part in filled
+        filled = filled.replace(part, own)
+    assert await async_setup_component(hass, "script", {"script": yaml.safe_load(filled)})
     await hass.async_block_till_done()
     for name in SCRIPTS:
         async_expose_entity(hass, "conversation", f"script.{name}", name in exposed)
@@ -414,7 +424,7 @@ async def test_general_question_tools_do_nothing_on_the_tv(hass, hass_admin_user
 async def test_launch_opens_the_application(hass, hass_admin_user, fake_bridge, tv):
     api = await assist_api(hass, hass_admin_user, "couchloom_tv_launch")
     found = await call(api, "couchloom_tv_launch", application="flimmer")
-    assert found["televisions"][0]["ok"] is True
+    assert found == {"status": "requested", "code": None, "tv": "Living room TV"}
     assert fake_bridge.commands[-1] == {"command": "focus", "app": "flimmer"}
 
 
@@ -438,6 +448,18 @@ async def test_volume_is_percent_and_answers_the_value_read_back(
         "volume_percent": percent,
     }
     assert [c["volume_level"] for c in fake_bridge.commands if c["command"] == "set_volume"] == sent
+
+
+@pytest.mark.parametrize("change", ["louder", "", "UP", 5, None, ["up"]])
+async def test_a_change_that_is_neither_up_nor_down_sends_nothing(
+    hass, hass_admin_user, fake_bridge, tv, change
+):
+    await assist_api(hass, hass_admin_user, "couchloom_tv_volume")
+    found = await hass.services.async_call(
+        "script", "couchloom_tv_volume", {"change": change}, blocking=True, return_response=True
+    )
+    assert (found["status"], found["code"]) == ("error", "invalid_change")
+    assert [c for c in fake_bridge.commands if c["command"] == "set_volume"] == []
 
 
 async def test_volume_the_tv_does_not_report_is_not_guessed(hass, hass_admin_user, fake_bridge, tv):
