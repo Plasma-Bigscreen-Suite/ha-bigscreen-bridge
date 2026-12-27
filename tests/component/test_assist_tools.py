@@ -22,7 +22,7 @@ from pytest_homeassistant.common import async_fire_time_changed
 
 from custom_components.bigscreen_bridge.const import DOMAIN
 
-from ..snapshots import cards_state, dune, library, playing
+from ..snapshots import LIGHTS, cards_state, dune, library, playing
 from . import entity_id, push, setup, unload
 from .test_camera_picker import cameras  # noqa: F401  (a fixture)
 
@@ -57,7 +57,7 @@ async def call(api, script, **arguments):
 @pytest.fixture
 async def tv(hass, fake_bridge, entry):
     """A television playing Dune in Stremio, which does what it is told."""
-    fake_bridge.state = playing(dune())
+    fake_bridge.state = {**playing(dune()), "lights": copy.deepcopy(LIGHTS)}
 
     def does(change):
         async def answer(request):
@@ -81,6 +81,8 @@ async def tv(hass, fake_bridge, entry):
             "pause": does(lambda s, r: media(s, "paused")),
             "stop": does(lambda s, r: media(s, "idle")),
             "seek": {},
+            "ledfx_light": {},
+            "hyperhdr_light": {},
             "focus": {"focused": True},
         }
     )
@@ -302,6 +304,12 @@ ARGUMENTS = {
     "couchloom_climate_card": {},
     "couchloom_show_camera": {"camera": "Garden"},
     "couchloom_find_media": {"kind": "movie", "query": "Dune"},
+    "couchloom_ambient": {"command": "start"},
+    "couchloom_overlay": {"command": "expand", "key": "camera"},
+    "couchloom_dashboard": {"dashboard": "Home"},
+    "couchloom_backlight": {"setting": "video"},
+    "couchloom_music_lights": {"setting": "effect", "effect": "pitch spectrum"},
+    "couchloom_cast": {"command": "next"},
     "couchloom_live": {"kind": "scores"},
     "couchloom_play_result": {"ref": "x" * 22},
     "couchloom_show_results": {"result_set": "x" * 22},

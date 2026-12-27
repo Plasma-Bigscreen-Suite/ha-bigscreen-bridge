@@ -900,3 +900,395 @@ couchloom_live:
       response_variable: result
     - stop: ""
       response_variable: result
+
+couchloom_ambient:
+  alias: Couchloom Ambient
+  mode: queued
+  description: >-
+    Starts or stops Ambient, the TV's screensaver with photos and a clock. It is not the display:
+    the screen stays on.
+  fields:
+    command:
+      name: Command
+      description: Start or stop the screensaver.
+      required: true
+      selector:
+        select:
+          options: [start, stop]
+    area:
+      name: Room
+      description: Room of the TV. Leave out when there is one TV.
+      selector:
+        area: {}
+  sequence:
+    - action: bigscreen_bridge.get_context
+      data: "{{ {'area_id': area} if area is defined else {} }}"
+      response_variable: tv
+    - if: "{{ tv.status != 'ok' }}"
+      then:
+        - stop: ""
+          response_variable: tv
+    - action: "bigscreen_bridge.{{ {'start': 'start_ambient', 'stop': 'stop_ambient'}[command] }}"
+      data: "{{ {'area_id': area} if area is defined else {} }}"
+      response_variable: done
+    # What the TV was told is not what it does: `requested` is the most that is known.
+    - variables:
+        result: >-
+          {% set row = done.televisions[0] %}
+          {% set code = none if row.ok else row.error.code %}
+          {{ {'status': 'requested' if row.ok or code == 'command_timeout'
+              else 'unavailable' if code in ('busy', 'locked', 'not_ready', 'unavailable', 'unsupported')
+              else 'error', 'code': code, 'tv': tv.tv} }}
+    - stop: ""
+      response_variable: result
+
+couchloom_overlay:
+  alias: Couchloom overlay
+  mode: queued
+  description: >-
+    Dismisses, enlarges or shrinks what Glance shows over the TV's picture, such as a card or a
+    camera. Leave the key out for what is on screen now.
+  fields:
+    command:
+      name: Command
+      description: What to do with the overlay.
+      required: true
+      selector:
+        select:
+          options: [dismiss, expand, minimize]
+    key:
+      name: Key
+      description: The overlay's key; the cards of these tools have the key couchloom.
+      selector:
+        text: {}
+    area:
+      name: Room
+      description: Room of the TV. Leave out when there is one TV.
+      selector:
+        area: {}
+  sequence:
+    - if: "{{ key is defined and key is not match('^[a-z0-9_.-]{1,64}$') }}"
+      then:
+        - variables:
+            result: "{{ {'status': 'error', 'code': 'invalid_key'} }}"
+        - stop: ""
+          response_variable: result
+    - action: bigscreen_bridge.get_context
+      data: "{{ {'area_id': area} if area is defined else {} }}"
+      response_variable: tv
+    - if: "{{ tv.status != 'ok' }}"
+      then:
+        - stop: ""
+          response_variable: tv
+    - action: >-
+        bigscreen_bridge.{{ {'dismiss': 'dismiss_overlay', 'expand': 'expand_overlay',
+                              'minimize': 'minimize_overlay'}[command] }}
+      data: >-
+        {{ dict({'key': key} if key is defined else {},
+                **({'area_id': area} if area is defined else {})) }}
+      response_variable: done
+    # What the TV was told is not what it does: `requested` is the most that is known.
+    - variables:
+        result: >-
+          {% set row = done.televisions[0] %}
+          {% set code = none if row.ok else row.error.code %}
+          {{ {'status': 'requested' if row.ok or code == 'command_timeout'
+              else 'unavailable' if code in ('busy', 'locked', 'not_ready', 'unavailable', 'unsupported')
+              else 'error', 'code': code, 'tv': tv.tv} }}
+    - stop: ""
+      response_variable: result
+
+couchloom_dashboard:
+  alias: Couchloom dashboard
+  mode: queued
+  description: >-
+    Opens one of the approved dashboards fullscreen on the TV. Use it only when asked to see a
+    dashboard. Only the dashboards in the list can be shown.
+  fields:
+    dashboard:
+      name: Dashboard
+      description: The dashboard to show.
+      required: true
+      selector:
+        select:
+          # Yours to fill in, with the same names as in `dashboards` below.
+          options: [Home, Energy]
+    area:
+      name: Room
+      description: Room of the TV. Leave out when there is one TV.
+      selector:
+        area: {}
+  sequence:
+    # Yours to fill in: only these addresses can be opened. The TV must trust their origin.
+    # Keep this step first: here no argument of a tool call can replace the list.
+    - variables:
+        dashboards:
+          Home: http://homeassistant.local:8123/lovelace/home
+          Energy: http://homeassistant.local:8123/energy
+    - if: "{{ dashboard not in dashboards }}"
+      then:
+        - variables:
+            result: >-
+              {{ {'status': 'error', 'code': 'unknown_dashboard',
+                  'dashboards': dashboards.keys() | list} }}
+        - stop: ""
+          response_variable: result
+    - action: bigscreen_bridge.get_context
+      data: "{{ {'area_id': area} if area is defined else {} }}"
+      response_variable: tv
+    - if: "{{ tv.status != 'ok' }}"
+      then:
+        - stop: ""
+          response_variable: tv
+    - action: bigscreen_bridge.open_experience
+      data: >-
+        {{ dict({'experience': 'dashboard', 'url': dashboards[dashboard], 'presentation': 'fullscreen'},
+                **({'area_id': area} if area is defined else {})) }}
+      response_variable: done
+    # What the TV was told is not what it does: `requested` is the most that is known.
+    - variables:
+        result: >-
+          {% set row = done.televisions[0] %}
+          {% set code = none if row.ok else row.error.code %}
+          {{ {'status': 'requested' if row.ok or code == 'command_timeout'
+              else 'unavailable' if code in ('busy', 'locked', 'not_ready', 'unavailable', 'unsupported')
+              else 'error', 'code': code, 'tv': tv.tv} }}
+    - stop: ""
+      response_variable: result
+
+couchloom_backlight:
+  alias: Couchloom backlight
+  mode: queued
+  description: >-
+    Sets the lights behind the TV that follow its picture (HyperHDR): video for screen sync, an
+    effect by name, or off. Not for lights that follow the music.
+  fields:
+    setting:
+      name: Setting
+      description: Follow the picture again (video), show an effect, or turn the lights off.
+      required: true
+      selector:
+        select:
+          options: [video, effect, "off"]
+    effect:
+      name: Effect
+      description: The effect's name, only with the setting effect.
+      selector:
+        text: {}
+    area:
+      name: Room
+      description: Room of the TV. Leave out when there is one TV.
+      selector:
+        area: {}
+  sequence:
+    - action: bigscreen_bridge.get_context
+      data: "{{ {'area_id': area} if area is defined else {} }}"
+      response_variable: tv
+    - if: "{{ tv.status != 'ok' }}"
+      then:
+        - stop: ""
+          response_variable: tv
+    # The lights of this TV; none when two TVs of one name cannot be told apart.
+    - variables:
+        lights: >-
+          {% set ns = namespace(found=[]) %}
+          {% for id in integration_entities(tv.tv)
+             if id in integration_entities('bigscreen_bridge') and id.startswith('light.')
+             and has_value(id) and state_attr(id, 'effect_list') is not none
+             and (state_attr(id, 'effect_list') | first | default('')) == 'Video' %}
+          {% set ns.found = ns.found + [id] %}
+          {% endfor %}
+          {{ ns.found if ns.found | map('device_id') | unique | list | length == 1 else [] }}
+    - if: "{{ not lights }}"
+      then:
+        - variables:
+            result: "{{ {'status': 'unavailable', 'code': 'lights_not_found', 'tv': tv.tv} }}"
+        - stop: ""
+          response_variable: result
+    # Those that are on, else all: a light that is off beside one that is on stays off.
+    - variables:
+        effects: "{{ state_attr(lights[0], 'effect_list') }}"
+        chosen: "{{ lights | select('is_state', 'on') | list or lights }}"
+    - variables:
+        wanted: >-
+          {{ {'video': 'video', 'effect': 'effect', 'off': 'off', 'False': 'off'}.get(
+             setting | default('') | string, 'neither') }}
+        named: >-
+          {% set said = effect | default('') | string | lower %}
+          {% set ns = namespace(found='') %}
+          {% for name in effects if name | lower == said %}{% set ns.found = name %}{% endfor %}
+          {{ ns.found }}
+    - if: "{{ wanted == 'neither' or (wanted == 'effect' and not named) }}"
+      then:
+        - variables:
+            result: "{{ {'status': 'error', 'code': 'unknown_effect', 'effects': effects} }}"
+        - stop: ""
+          response_variable: result
+    # HyperHDR does not say which effect it shows, so that is only `requested`.
+    - if: "{{ wanted != 'off' }}"
+      then:
+        - action: light.turn_on
+          target:
+            entity_id: "{{ chosen }}"
+          data:
+            effect: "{{ 'Video' if wanted == 'video' else named }}"
+        - variables:
+            result: >-
+              {{ {'status': 'requested', 'tv': tv.tv,
+                  'effect': 'Video' if wanted == 'video' else named} }}
+        - stop: ""
+          response_variable: result
+    - action: light.turn_off
+      target:
+        entity_id: "{{ chosen }}"
+    - repeat:
+        sequence:
+          - variables:
+              done: >-
+                {{ chosen | select('is_state', 'off') | list | length == chosen | length }}
+          - if: "{{ not done }}"
+            then:
+              - delay:
+                  milliseconds: 500
+        until: "{{ done or repeat.index >= 10 }}"
+    - variables:
+        result: "{{ {'status': 'ok' if done else 'requested', 'tv': tv.tv, 'effect': none} }}"
+    - stop: ""
+      response_variable: result
+
+couchloom_music_lights:
+  alias: Couchloom music lights
+  mode: queued
+  description: >-
+    Turns the lights that react to music (LedFx) on or off, or gives them an effect by name. Not for
+    the lights that follow the TV's picture.
+  fields:
+    setting:
+      name: Setting
+      description: Turn them on or off, or show an effect.
+      required: true
+      selector:
+        select:
+          options: ["on", "off", effect]
+    effect:
+      name: Effect
+      description: The effect's name, only with the setting effect.
+      selector:
+        text: {}
+    area:
+      name: Room
+      description: Room of the TV. Leave out when there is one TV.
+      selector:
+        area: {}
+  sequence:
+    - action: bigscreen_bridge.get_context
+      data: "{{ {'area_id': area} if area is defined else {} }}"
+      response_variable: tv
+    - if: "{{ tv.status != 'ok' }}"
+      then:
+        - stop: ""
+          response_variable: tv
+    # The lights of this TV; none when two TVs of one name cannot be told apart.
+    - variables:
+        lights: >-
+          {% set ns = namespace(found=[]) %}
+          {% for id in integration_entities(tv.tv)
+             if id in integration_entities('bigscreen_bridge') and id.startswith('light.')
+             and has_value(id) and state_attr(id, 'effect_list') is not none
+             and (state_attr(id, 'effect_list') | first | default('')) != 'Video' %}
+          {% set ns.found = ns.found + [id] %}
+          {% endfor %}
+          {{ ns.found if ns.found | map('device_id') | unique | list | length == 1 else [] }}
+    - if: "{{ not lights }}"
+      then:
+        - variables:
+            result: "{{ {'status': 'unavailable', 'code': 'lights_not_found', 'tv': tv.tv} }}"
+        - stop: ""
+          response_variable: result
+    # Those that are on, else all: a light that is off beside one that is on stays off.
+    - variables:
+        effects: "{{ state_attr(lights[0], 'effect_list') }}"
+        chosen: "{{ lights | select('is_state', 'on') | list or lights }}"
+    - variables:
+        wanted: >-
+          {{ {'on': 'on', 'True': 'on', 'effect': 'effect', 'off': 'off', 'False': 'off'}.get(
+             setting | default('') | string, 'neither') }}
+        named: >-
+          {% set said = effect | default('') | string | lower %}
+          {% set ns = namespace(found='') %}
+          {% for name in effects if name | lower == said %}{% set ns.found = name %}{% endfor %}
+          {{ ns.found }}
+    - if: "{{ wanted == 'neither' or (wanted == 'effect' and not named) }}"
+      then:
+        - variables:
+            result: "{{ {'status': 'error', 'code': 'unknown_effect', 'effects': effects} }}"
+        - stop: ""
+          response_variable: result
+    - action: "light.turn_{{ 'off' if wanted == 'off' else 'on' }}"
+      target:
+        entity_id: "{{ chosen }}"
+      data: "{{ {'effect': named} if wanted == 'effect' else {} }}"
+    - repeat:
+        sequence:
+          - variables:
+              done: >-
+                {{ chosen | select('is_state', 'off' if wanted == 'off' else 'on') | list | length
+                   == chosen | length
+                   and (wanted != 'effect' or chosen | select('is_state_attr', 'effect', named) | list
+                        | length == chosen | length) }}
+          - if: "{{ not done }}"
+            then:
+              - delay:
+                  milliseconds: 500
+        until: "{{ done or repeat.index >= 10 }}"
+    - variables:
+        result: >-
+          {{ {'status': 'ok' if done else 'requested', 'tv': tv.tv,
+              'effect': named if wanted == 'effect' else none} }}
+    - stop: ""
+      response_variable: result
+
+couchloom_cast:
+  alias: Couchloom Cast
+  mode: queued
+  description: >-
+    Controls what a phone or browser casts to the TV with Couchloom Cast: stop, play, pause, next or
+    previous. It cannot cast anything itself.
+  fields:
+    command:
+      name: Command
+      description: What to do with what is being cast.
+      required: true
+      selector:
+        select:
+          options: [stop, play, pause, next, previous]
+    area:
+      name: Room
+      description: Room of the TV. Leave out when there is one TV.
+      selector:
+        area: {}
+  sequence:
+    - action: bigscreen_bridge.get_context
+      data: "{{ {'area_id': area} if area is defined else {} }}"
+      response_variable: tv
+    - if: "{{ tv.status != 'ok' }}"
+      then:
+        - stop: ""
+          response_variable: tv
+    - action: "bigscreen_bridge.{{ 'cast_stop' if command == 'stop' else 'cast_control' }}"
+      data: >-
+        {{ dict({} if command == 'stop' else
+                {'action': {'play': 'play', 'pause': 'pause', 'next': 'next',
+                             'previous': 'previous'}[command]},
+                **({'area_id': area} if area is defined else {})) }}
+      response_variable: done
+    # What the TV was told is not what it does: `requested` is the most that is known.
+    - variables:
+        result: >-
+          {% set row = done.televisions[0] %}
+          {% set code = none if row.ok else row.error.code %}
+          {{ {'status': 'requested' if row.ok or code == 'command_timeout'
+              else 'unavailable' if code in ('busy', 'locked', 'not_ready', 'unavailable', 'unsupported')
+              else 'error', 'code': code, 'tv': tv.tv} }}
+    - stop: ""
+      response_variable: result

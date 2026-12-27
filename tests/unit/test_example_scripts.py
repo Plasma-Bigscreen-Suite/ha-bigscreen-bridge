@@ -45,8 +45,9 @@ ACTED_ON = {
 
 
 JINJA = Environment()
-# Home Assistant's filters; no argument can stand in for a filter.
+# Home Assistant's filters and tests; no argument can stand in for one.
 JINJA.filters.update(dict.fromkeys(("device_entities", "device_id"), str))
+JINJA.tests.update(dict.fromkeys(("is_state", "is_state_attr", "match"), bool))
 
 
 def templates(value):
