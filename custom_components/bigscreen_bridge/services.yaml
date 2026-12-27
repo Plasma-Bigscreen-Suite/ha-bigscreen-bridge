@@ -521,3 +521,44 @@ show_card:
       example: "couchloom"
       selector:
         text: {}
+lookup_media:
+  target:
+    entity:
+      integration: "bigscreen_bridge"
+  fields:
+    kind:
+      required: true
+      example: "movie"
+      selector:
+        select:
+          options: ["movie", "series", "episode", "youtube"]
+          translation_key: "media_kind"
+    query:
+      required: true
+      example: "Dune"
+      selector:
+        text: {}
+    limit:
+      example: 5
+      selector:
+        number:
+          min: 1
+          max: 8
+          step: 1
+          mode: "box"
+    season:
+      example: 1
+      selector:
+        number:
+          min: 1
+          max: 999
+          step: 1
+          mode: "box"
+    episode:
+      example: 2
+      selector:
+        number:
+          min: 1
+          max: 999
+          step: 1
+          mode: "box"

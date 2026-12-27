@@ -905,6 +905,32 @@
           "description": "A new card with the same key replaces the one on screen (default couchloom)."
         }
       }
+    },
+    "lookup_media": {
+      "name": "Look up media",
+      "description": "Finds films, series and episodes in the library stored in Stremio, or videos on YouTube, and returns a short-lived reference for each. It plays nothing. Looking on YouTube opens the search on the television.",
+      "fields": {
+        "kind": {
+          "name": "Kind",
+          "description": "What to look for."
+        },
+        "query": {
+          "name": "Title",
+          "description": "The title or the words to search for."
+        },
+        "limit": {
+          "name": "Limit",
+          "description": "The most results to return (default 5)."
+        },
+        "season": {
+          "name": "Season",
+          "description": "The season number, for an episode."
+        },
+        "episode": {
+          "name": "Episode",
+          "description": "The episode number, for an episode."
+        }
+      }
     }
   },
   "selector": {
@@ -965,6 +991,14 @@
       "options": {
         "now_playing": "Now playing",
         "audio_diagnostics": "Television sound"
+      }
+    },
+    "media_kind": {
+      "options": {
+        "movie": "Film",
+        "series": "Series",
+        "episode": "Episode",
+        "youtube": "YouTube video"
       }
     }
   },

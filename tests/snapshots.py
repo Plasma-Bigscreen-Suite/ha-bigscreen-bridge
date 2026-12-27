@@ -134,6 +134,41 @@ def minimal_card(layout):
     return {"layout": layout, "title": "A title", "items": [item], **extra}
 
 
+def library(*titles):
+    """An answer to Stremio's `browse`: (name, id, kind) of each title, paged as the request asks."""
+    items = [
+        {"id": i, "name": name, "content_type": kind, "path": None, "media_content_type": f"stremio_{kind}"}
+        for name, i, kind in titles
+    ]
+
+    def browse(request):
+        start, end = request["offset"], request["offset"] + request["limit"]
+        return {"items": items[start:end], "next_offset": end if end < len(items) else None}
+
+    return browse
+
+
+DUNES = (
+    ("Dune: Part Two", "tt15239678", "movie"),
+    ("Alien", "tt0078748", "movie"),
+    ("Dune", "tt1160419", "movie"),
+    ("Dune", "tt0142032", "series"),
+)
+VIDEOS = [
+    {"video_id": "M7lc1UVf-VE", "title": "Cats one", "channel": "Cat channel"},
+    {"video_id": "dQw4w9WgXcQ", "title": "Cats two", "channel": "Other channel"},
+]
+
+
+def media_tv(**vacuumtube):
+    """A television with Stremio's library and VacuumTube open, nothing playing."""
+    video = {"browse": False, "content_types": ["youtube_video", "youtube_playlist", "youtube_search"]}
+    stremio = dune(state="idle", title=None, imdb_id=None, content_id=None)
+    return snapshot(
+        apps=[app("couchside"), stremio, app("flimmer"), app("vacuumtube", **{**video, **vacuumtube})]
+    )
+
+
 # A row of `snapshot.interruptions` (feature `interruption_list`): Assist listens, Stremio let go.
 INTERRUPTION = {
     "id": "i-1",

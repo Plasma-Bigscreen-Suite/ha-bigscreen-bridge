@@ -604,3 +604,62 @@ couchloom_show_camera:
       response_variable: result
     - stop: ""
       response_variable: result
+
+couchloom_find_media:
+  alias: Couchloom find media
+  description: >-
+    Finds films, series and episodes in the Stremio library, or YouTube videos, and returns them in
+    order with a reference to play each. It plays nothing, but looking on YouTube opens the search
+    on the TV. An episode needs the series title, season and episode.
+  fields:
+    kind:
+      name: Kind
+      description: What to look for.
+      required: true
+      selector:
+        select:
+          options: [movie, series, episode, youtube]
+    query:
+      name: Title
+      description: The title, or the words to search YouTube for.
+      required: true
+      selector:
+        text: {}
+    limit:
+      name: Limit
+      description: The most results to return, 1 to 8. Leave out for 5.
+      selector:
+        number:
+          min: 1
+          max: 8
+    season:
+      name: Season
+      description: The season number, only for an episode.
+      selector:
+        number:
+          min: 1
+          max: 999
+    episode:
+      name: Episode
+      description: The episode number, only for an episode.
+      selector:
+        number:
+          min: 1
+          max: 999
+    area:
+      name: Room
+      description: Room of the TV. Leave out when there is one TV.
+      selector:
+        area: {}
+  sequence:
+    - action: bigscreen_bridge.lookup_media
+      data: >-
+        {% set ns = namespace(data={'kind': kind, 'query': query | string}) %}
+        {% if limit is defined %}{% set ns.data = dict(ns.data, limit=limit) %}{% endif %}
+        {% if kind == 'episode' and season is defined and episode is defined %}
+        {% set ns.data = dict(ns.data, season=season, episode=episode) %}
+        {% endif %}
+        {{ dict(ns.data, area_id=area) if area is defined else ns.data }}
+      response_variable: result
+    - stop: ""
+      response_variable: result

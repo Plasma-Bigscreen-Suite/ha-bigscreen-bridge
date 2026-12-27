@@ -38,6 +38,22 @@ class BridgeClientError(Exception):
         self.origin = origin  # for `untrusted`: the origin the television refused, when it said
 
 
+# What a command can fail with.
+ERRORS = (BridgeClientError, aiohttp.ClientError, TimeoutError)
+# Refusals that say the television cannot do it now, not that the request was wrong.
+NOT_NOW = ("busy", "locked", "not_ready", "unavailable", "unsupported")
+
+
+def code_of(exc):
+    """The code of a failed command; `unavailable` when the bridge gave none (a lost connection)."""
+    return getattr(exc, "code", None) or "unavailable"
+
+
+def status_of(code):
+    """The `status` an assistant gets with this code."""
+    return "unavailable" if code in NOT_NOW else "error"
+
+
 def refused_origin(error):
     """The origin in an `untrusted` error, when a newer bridge and Glance name a well-formed one."""
     origin = error.get("origin") if error.get("code") == "untrusted" else None

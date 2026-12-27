@@ -9,7 +9,6 @@ answers for each television with the bridge's result or the code of its refusal.
 
 from urllib.parse import urlsplit
 
-import aiohttp
 import voluptuous as vol
 from homeassistant.core import SupportsResponse
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
@@ -19,9 +18,10 @@ from homeassistant.helpers import entity_registry as er
 
 from . import cards
 from .camera_sources import fill_sources
-from .client import BridgeClientError
+from .client import ERRORS, code_of, status_of
 from .const import AMBIENT_CHOICES, DOMAIN
 from .context import build_context
+from .lookup import lookup
 from .media_player import couchside_music
 from .validation import number, pattern, text, url
 
@@ -299,7 +299,7 @@ def one_tv(hass, data):
 
 def failure(exc, origin=None):
     """The translated error for a refused command; `origin` is the one sent, if the TV does not say."""
-    code = getattr(exc, "code", None) or "unavailable"
+    code = code_of(exc)
     if code == "unsupported":
         return HomeAssistantError(
             translation_domain=DOMAIN,
@@ -372,7 +372,7 @@ async def send(hass, coordinator, command, arguments):
     filled, cameras = await fill_sources(hass, coordinator.entry, command, arguments)
     try:
         result = await coordinator.client.command(command, **filled)
-    except (BridgeClientError, aiohttp.ClientError, TimeoutError) as exc:
+    except ERRORS as exc:
         if command == "glance_dismiss" and "key" in filled and getattr(exc, "code", None) == "not_found":
             return {}  # dismissed already: by the person, by its timeout, or never shown
         raise failure(exc, first_origin(filled)) from exc
@@ -422,13 +422,11 @@ SHOW_CARD = vol.All(
     ),
     _one_card,
 )
-# Refusals that say the television cannot show it now, not that the request was wrong.
-NOT_NOW = ("locked", "unsupported", "unavailable", "not_ready", "busy")
 
 
 def _refusal(code):
     """The answer of `show_card` when nothing is shown."""
-    status = "unavailable" if code in (*NOT_NOW, *cards.UNAVAILABLE) else "error"
+    status = "unavailable" if code in cards.UNAVAILABLE else status_of(code)
     return {"status": status, "code": code, "overlay_id": None, "items": 0, "pages": 0}
 
 
@@ -470,6 +468,33 @@ async def _show_card(hass, coordinator, call):
     }
 
 
+def _episode_numbers(data):
+    given = [key in data for key in ("season", "episode")]
+    if any(given) != (data["kind"] == "episode") or any(given) != all(given):
+        raise vol.Invalid("season and episode belong to the kind episode, which needs both")
+    return data
+
+
+LOOKUP = vol.All(
+    vol.Schema(
+        {
+            **TARGET_FIELDS,
+            vol.Required("kind"): vol.In(["movie", "series", "episode", "youtube"]),
+            vol.Required("query"): TITLE,
+            vol.Optional("limit", default=5): number(1, 8, integer=True),
+            vol.Optional("season"): number(1, 999, integer=True),
+            vol.Optional("episode"): number(1, 999, integer=True),
+        }
+    ),
+    _episode_numbers,
+)
+
+
+async def _lookup_media(hass, coordinator, call):
+    wanted = _passthrough(call.data)
+    return await lookup(hass, coordinator, call.context.user_id, **wanted)
+
+
 async def _get_context(hass, coordinator, call):
     return {**build_context(coordinator.data), "tv": coordinator.entry.title}
 
@@ -478,6 +503,7 @@ async def _get_context(hass, coordinator, call):
 # assistant can act on is an answer with a `status` and a `code`, not an error.
 ANSWERS = {
     "get_context": (_plain(), _get_context),
+    "lookup_media": (LOOKUP, _lookup_media),
     "show_card": (SHOW_CARD, _show_card),
 }
 

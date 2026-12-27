@@ -120,6 +120,9 @@
     },
     "show_card": {
       "service": "mdi:card-text-outline"
+    },
+    "lookup_media": {
+      "service": "mdi:movie-search-outline"
     }
   }
 }
