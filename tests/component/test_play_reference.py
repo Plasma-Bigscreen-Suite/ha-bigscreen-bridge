@@ -115,6 +115,34 @@ async def test_evidence_that_arrives_after_the_answer_counts(hass, fake_bridge, 
     assert (await playing)["status"] == "playing"
 
 
+@pytest.mark.parametrize(
+    ("silent", "answer"),
+    [("search_results", ("error", "play_timeout")), ("open", ("requested", "unconfirmed"))],
+)
+async def test_playing_gives_up_after_its_deadline_and_is_not_repeated(
+    hass, fake_bridge, tv, monkeypatch, silent, answer
+):
+    """Before the command nothing was sent; after it nobody knows what became of it."""
+    assert playback.DEADLINE == 45
+    _, refs = await find(hass, fake_bridge)
+    monkeypatch.setattr(playback, "DEADLINE", 0.2)
+    fake_bridge.results[silent] = lambda _: None  # never answered
+    found = await act(hass, "play_reference", ref=refs[1])
+    assert (found["status"], found["code"], found["title"]) == (*answer, "Cats two")
+    sent = len(opens(fake_bridge))
+    assert sent == (silent == "open")
+    again = await act(hass, "play_reference", ref=refs[1])
+    assert (again["status"], again["code"], len(opens(fake_bridge))) == ("error", "used", sent)
+
+
+async def test_the_deadline_also_ends_the_wait_for_evidence(hass, fake_bridge, tv, monkeypatch):
+    _, refs = await find(hass, fake_bridge)
+    monkeypatch.setattr(playback, "EVIDENCE_TIMEOUT", 60)
+    monkeypatch.setattr(playback, "DEADLINE", 0.2)
+    found = await act(hass, "play_reference", ref=refs[1])
+    assert (found["status"], found["code"]) == ("requested", "unconfirmed")
+
+
 async def test_playing_needs_matching_evidence(hass, fake_bridge, tv):
     _, refs = await find(hass, fake_bridge)
     await push(hass, fake_bridge, tv, apps=watching(VIDEOS[0]["video_id"]))

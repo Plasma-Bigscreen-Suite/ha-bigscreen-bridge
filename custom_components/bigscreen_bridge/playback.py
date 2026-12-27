@@ -14,6 +14,7 @@ from .context import application, section
 from .lookup import search_results
 from .references import Refused, store
 
+DEADLINE = 45.0  # seconds playing may take in all: somebody waits for the answer
 EVIDENCE_TIMEOUT = 10.0  # seconds for the television to show that it plays
 PREFIXES = {"stremio": "stremio_", "vacuumtube": "youtube_"}  # of the snapshot's `content_types`
 
@@ -116,7 +117,13 @@ async def play(hass, coordinator, user_id, ref, resume=False, *, from_tv=False):
         target = store(hass).redeem(ref, coordinator.entry.entry_id, user_id, from_tv=from_tv)
     except Refused as exc:
         return _answer("error", exc.code, clarify=True)
-    if refusal := await _refusal(coordinator, target):
-        status, code = refusal
-        return _answer(status, code, target, **({"clarify": True} if code == "stale" else {}))
-    return await _open(coordinator, target, resume)
+    late = _answer("error", "play_timeout", target)
+    try:
+        async with asyncio.timeout(DEADLINE):
+            if refusal := await _refusal(coordinator, target):
+                status, code = refusal
+                return _answer(status, code, target, **({"clarify": True} if code == "stale" else {}))
+            late = _answer("requested", "unconfirmed", target)  # from here on it may have been sent
+            return await _open(coordinator, target, resume)
+    except TimeoutError:
+        return late
