@@ -15,6 +15,7 @@ from .context import IMDB, application, clean
 from .references import TTL, Target, store
 
 PAGE, PAGES = 50, 4  # how much of a library is read
+DEADLINE = 45.0  # seconds a lookup may take in all: somebody is waiting for the spoken answer
 READS, READ_PAUSE = 3, 1.5  # reads of a search's results, and the seconds between them
 VIDEO_ID = re.compile(r"[A-Za-z0-9_-]{11}")
 FACTS = ("year", "artist", "channel", "season", "episode")
@@ -104,11 +105,11 @@ def _title(item):
 def _episode(library, query, limit, season, episode):
     """The episode of the one series that matches, else the series to choose from."""
     series = [(item[0], item) for item in library if item[2] == "series"]
-    found = match(series, query, limit)
+    found = match(series, query, len(series))  # all of them: `limit` must not make one the only one
     exact = [item for item in found if normalise(item[0]) == normalise(query)]
     chosen = exact or found
     if len(chosen) != 1:
-        return [_title(item) for item in chosen]
+        return [_title(item) for item in chosen[:limit]]
     name, series_id, _ = chosen[0]
     if not IMDB.fullmatch(series_id):
         return []  # only an IMDb series id says how its episodes are named
@@ -140,13 +141,14 @@ async def search_results(coordinator, query):
             raise ValueError("Invalid video")
     except (KeyError, TypeError, ValueError):
         return [], "results_invalid"
-    if not videos or shown != normalise(query):
+    wanted = normalise(query)  # "" for a query without a letter or digit: it says nothing
+    if not videos or not wanted or shown != wanted:
         return [], "results_empty"
     return videos, None
 
 
 async def _youtube(hass, coordinator, user_id, query, limit):
-    await coordinator.client.command("open", app="vacuumtube", content_type="search", content_id=query)
+    """The answer from the results on screen, once the search has been opened."""
     for read in range(READS):
         if read:
             await asyncio.sleep(READ_PAUSE)
@@ -167,14 +169,21 @@ async def lookup(hass, coordinator, user_id, kind, query, limit, season=None, ep
     app = application(coordinator.data, "vacuumtube" if kind == "youtube" else "stremio")
     if not app.get("installed"):
         return nothing("unavailable", "app_not_installed")
+    if kind == "youtube" and "youtube_search" not in app.get("content_types", []):
+        return nothing("unavailable", "unsupported")
+    if kind != "youtube" and not app.get("browse"):
+        return nothing("unavailable", "no_library")
+    deadline, late = asyncio.timeout(DEADLINE), "error"
     try:
-        if kind == "youtube":
-            if "youtube_search" not in app.get("content_types", []):
-                return nothing("unavailable", "unsupported")
-            return await _youtube(hass, coordinator, user_id, query, limit)
-        if not app.get("browse"):
-            return nothing("unavailable", "no_library")
-        targets = await _stremio(coordinator, kind, query, limit, season, episode)
+        async with deadline:
+            if kind == "youtube":
+                search = {"content_type": "search", "content_id": query}
+                await coordinator.client.command("open", app="vacuumtube", **search)
+                late = "search_opened"  # which stays true when its results take too long
+                return await _youtube(hass, coordinator, user_id, query, limit)
+            targets = await _stremio(coordinator, kind, query, limit, season, episode)
     except ERRORS as exc:
+        if deadline.expired():
+            return nothing(late, "lookup_timeout")
         return nothing(status_of(code_of(exc)), code_of(exc))
     return _found(hass, coordinator, user_id, targets)

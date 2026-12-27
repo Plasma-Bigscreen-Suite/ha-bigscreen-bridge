@@ -150,6 +150,49 @@ async def test_episode_needs_one_series_and_an_imdb_id(hass, fake_bridge, tv):
     assert found["status"] == "no_match"
 
 
+@pytest.mark.parametrize(
+    ("titles", "query"),
+    [
+        ([("The Office", "tt0386676", "series"), ("The Office", "tt0290978", "series")], "The Office"),
+        ([("Dune: One", "tt0386676", "series"), ("Dune: Two", "tt0290978", "series")], "Dune"),
+    ],
+)
+async def test_a_limit_does_not_make_a_series_the_only_one(hass, fake_bridge, tv, titles, query):
+    fake_bridge.results["browse"] = library(*titles)
+    found = await find(hass, kind="episode", query=query, season=1, episode=2, limit=1)
+    assert [(r["title"], r["kind"], r["episode"]) for r in found["results"]] == [
+        (titles[0][0], "series", None)
+    ]
+
+
+@pytest.mark.parametrize("kind", ["movie", "series"])
+async def test_a_lookup_gives_up_after_its_deadline(hass, fake_bridge, tv, monkeypatch, kind):
+    assert lookup.DEADLINE == 45
+    monkeypatch.setattr(lookup, "DEADLINE", 0.2)
+    fake_bridge.results["browse"] = lambda _: None  # never answered
+    found = await find(hass, kind=kind, query="Dune")
+    assert (found["status"], found["code"], found["results"]) == ("error", "lookup_timeout", [])
+
+
+async def test_a_search_that_opened_is_still_said_to_be_open_at_the_deadline(
+    hass, fake_bridge, tv, monkeypatch
+):
+    assert lookup.DEADLINE == 45
+    monkeypatch.setattr(lookup, "DEADLINE", 0.2)
+    fake_bridge.results["search_results"] = lambda _: None
+    found = await find(hass, kind="youtube", query="cats")
+    assert (found["status"], found["code"]) == ("search_opened", "lookup_timeout")
+    fake_bridge.results["open"] = lambda _: None  # nobody knows whether it opened
+    found = await find(hass, kind="youtube", query="cats")
+    assert (found["status"], found["code"]) == ("error", "lookup_timeout")
+
+
+async def test_searches_without_a_letter_do_not_match_each_other(hass, fake_bridge, tv):
+    fake_bridge.results["search_results"] = results(VIDEOS, "\U0001f600")
+    found = await find(hass, kind="youtube", query="?!")
+    assert (found["code"], found["results"]) == ("results_empty", [])
+
+
 async def test_episode_of_a_non_imdb_series_is_no_match(hass, fake_bridge, tv):
     fake_bridge.results["browse"] = library(("Dune", "kitsu:42", "series"))
     found = await find(hass, kind="episode", query="Dune", season=1, episode=2)

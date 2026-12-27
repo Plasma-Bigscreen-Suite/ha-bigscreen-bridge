@@ -13,6 +13,7 @@ TYPES = {"couchside": "music", "flimmer": "channel", "vacuumtube": "video"}
 VIDEO_APPS = ("stremio", "flimmer", "vacuumtube")
 INTERRUPTIONS = "interruption_list"  # in `features`: the snapshot lists who holds the sound
 IMDB = re.compile(r"tt[0-9]{7,9}")
+ROWS, PLAYERS = 16, 8  # the most interruptions, and players of each, that are passed on
 EPISODE = re.compile(r"S(\d{1,4})E(\d{1,4})")
 
 
@@ -96,11 +97,12 @@ def _interruption(row):
         "id": clean(row.get("id")),
         "owner": clean(row.get("owner")),
         "reason": clean(row.get("reason")),
-        "players": [clean(p) for p in players] if isinstance(players, list) else [],
+        "players": [clean(p) for p in players[:PLAYERS]] if isinstance(players, list) else [],
     }
     found.update({key: row[key] for key in ("resume", "release_audio") if type(row.get(key)) is bool})
     if isinstance(row.get("released"), dict):
-        found["released"] = {clean(str(key)): value is True for key, value in row["released"].items()}
+        released = list(row["released"].items())[:PLAYERS]
+        found["released"] = {clean(str(key)): value is True for key, value in released}
     return found
 
 
@@ -108,7 +110,7 @@ def _interruptions(data):
     rows = data.get("interruptions")
     if INTERRUPTIONS not in (data.get("features") or []) or not isinstance(rows, list):
         return None
-    return [_interruption(row) for row in rows if isinstance(row, dict)]
+    return [_interruption(row) for row in rows if isinstance(row, dict)][:ROWS]
 
 
 def build_context(data):

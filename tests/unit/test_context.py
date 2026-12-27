@@ -155,6 +155,16 @@ def test_interruptions_only_with_the_feature():
     ]
 
 
+def test_interruptions_and_their_players_are_bounded():
+    players = [f"app:player-{n}" for n in range(20)]
+    row = {**INTERRUPTION, "players": players, "released": dict.fromkeys(players, True)}
+    rows = ["nonsense", *({**row, "id": f"i-{n}"} for n in range(40))]
+    found = build_context(snapshot(features=["interruption_list"], interruptions=rows))
+    held = found["audio"]["interruptions"]
+    assert [r["id"] for r in held] == [f"i-{n}" for n in range(16)]
+    assert all(r["players"] == players[:8] and list(r["released"]) == players[:8] for r in held)
+
+
 def test_backend_only_when_the_sink_answered():
     assert build_context(snapshot())["audio"]["backend"] == "pipewire"
     assert build_context(snapshot(audio={"available": False}))["audio"]["backend"] is None
