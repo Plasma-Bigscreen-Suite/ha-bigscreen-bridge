@@ -886,11 +886,11 @@
         },
         "builtin": {
           "name": "Built-in card",
-          "description": "A card the integration fills in itself: what plays now, or who has the television's sound."
+          "description": "A card the integration fills in itself: what plays now, who has the television's sound, or the results of a lookup."
         },
         "presentation": {
           "name": "Presentation",
-          "description": "Passive takes no keys (default). Interactive and fullscreen take the remote."
+          "description": "Passive takes no keys (default). Interactive and fullscreen take the remote; the results of a lookup are interactive by default."
         },
         "position": {
           "name": "Position",
@@ -903,6 +903,10 @@
         "key": {
           "name": "Key",
           "description": "A new card with the same key replaces the one on screen (default couchloom)."
+        },
+        "result_set": {
+          "name": "Result set",
+          "description": "For the results of a lookup: the result set it returned."
         }
       }
     },
@@ -929,6 +933,20 @@
         "episode": {
           "name": "Episode",
           "description": "The episode number, for an episode."
+        }
+      }
+    },
+    "play_reference": {
+      "name": "Play a looked-up result",
+      "description": "Plays one result of a lookup by its reference, once, and says whether the television was seen playing it.",
+      "fields": {
+        "ref": {
+          "name": "Reference",
+          "description": "The reference the lookup returned. It works once, for five minutes, on the television it was looked up for."
+        },
+        "resume": {
+          "name": "Resume",
+          "description": "Go on from the saved position (Stremio only)."
         }
       }
     }
@@ -990,7 +1008,8 @@
     "builtin_card": {
       "options": {
         "now_playing": "Now playing",
-        "audio_diagnostics": "Television sound"
+        "audio_diagnostics": "Television sound",
+        "media_results": "Results of a lookup"
       }
     },
     "media_kind": {

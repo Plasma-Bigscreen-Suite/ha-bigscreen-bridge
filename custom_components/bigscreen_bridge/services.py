@@ -23,6 +23,8 @@ from .const import AMBIENT_CHOICES, DOMAIN
 from .context import build_context
 from .lookup import lookup
 from .media_player import couchside_music
+from .playback import play
+from .references import store
 from .validation import number, pattern, text, url
 
 TARGET = ("device_id", "entity_id", "area_id")
@@ -408,6 +410,8 @@ def _handler(hass, command, build):
 def _one_card(data):
     if ("card" in data) == ("builtin" in data):
         raise vol.Invalid("give exactly one of card, builtin")
+    if ("result_set" in data) != (data.get("builtin") == "media_results"):
+        raise vol.Invalid("result_set belongs to the built-in card media_results, which needs it")
     return data
 
 
@@ -416,7 +420,8 @@ SHOW_CARD = vol.All(
         {
             **TARGET_FIELDS,
             vol.Optional("card"): cards.CARD,
-            vol.Optional("builtin"): vol.In(["now_playing", "audio_diagnostics"]),
+            vol.Optional("builtin"): vol.In(["now_playing", "audio_diagnostics", "media_results"]),
+            vol.Optional("result_set"): cards.REF,
             **{key: SHOW_OPTIONS[key] for key in ("presentation", "position", "duration", "key")},
         }
     ),
@@ -433,6 +438,13 @@ def _refusal(code):
 def _builtin_card(hass, coordinator, data):
     if data["builtin"] == "audio_diagnostics":
         return cards.audio_card(build_context(coordinator.data))
+    if data["builtin"] == "media_results":
+        references = store(hass)
+        rows = references.listing(data["result_set"], coordinator.entry.entry_id)
+        expires = references.remaining(data["result_set"])
+        if not rows or expires < cards.SHORTEST:
+            raise cards.Refused("unknown_reference")
+        return cards.results_card(rows, expires)
     card = cards.now_playing_card(coordinator.data, couchside_music(hass, coordinator.data))
     if card is None:
         raise cards.Refused("nothing_playing")
@@ -441,6 +453,7 @@ def _builtin_card(hass, coordinator, data):
 
 async def _show_card(hass, coordinator, call):
     data = call.data
+    default = "interactive" if data.get("builtin") == "media_results" else "passive"
     try:
         card = data["card"] if "card" in data else _builtin_card(hass, coordinator, data)
         if code := cards.supported(coordinator.data, card["layout"]):
@@ -448,7 +461,7 @@ async def _show_card(hass, coordinator, call):
         content = cards.encode(card)
         request = {
             "content": content,
-            "presentation": data.get("presentation", "passive"),
+            "presentation": data.get("presentation", default),
             # Until dismissed would outlive the references on the card.
             "duration": data.get("duration", 30) or card.get("expires", 0),
             "key": data.get("key", "couchloom"),
@@ -495,6 +508,15 @@ async def _lookup_media(hass, coordinator, call):
     return await lookup(hass, coordinator, call.context.user_id, **wanted)
 
 
+PLAY = vol.Schema(
+    {**TARGET_FIELDS, vol.Required("ref"): cards.REF, vol.Optional("resume", default=False): cv.boolean}
+)
+
+
+async def _play_reference(hass, coordinator, call):
+    return await play(hass, coordinator, call.context.user_id, call.data["ref"], call.data["resume"])
+
+
 async def _get_context(hass, coordinator, call):
     return {**build_context(coordinator.data), "tv": coordinator.entry.title}
 
@@ -504,6 +526,7 @@ async def _get_context(hass, coordinator, call):
 ANSWERS = {
     "get_context": (_plain(), _get_context),
     "lookup_media": (LOOKUP, _lookup_media),
+    "play_reference": (PLAY, _play_reference),
     "show_card": (SHOW_CARD, _show_card),
 }
 

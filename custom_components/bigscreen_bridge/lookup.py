@@ -8,6 +8,7 @@ anything: `playback.py` does, for a reference handed out here.
 import asyncio
 import re
 import unicodedata
+from dataclasses import replace
 
 from .client import ERRORS, BridgeClientError, code_of, status_of
 from .context import IMDB, application, clean
@@ -53,16 +54,18 @@ def _found(hass, coordinator, user_id, targets):
     """The answer with a reference for each target; the order is the one to show and to say."""
     if not targets:
         return nothing("no_match")
+    # The number a person hears and sees stays with a result when others have been played.
+    targets = [replace(t, facts={**t.facts, "position": n}) for n, t in enumerate(targets, 1)]
     result_set, refs = store(hass).issue(coordinator.entry.entry_id, user_id, targets)
     rows = [
         {
-            "position": position,
+            "position": target.facts["position"],
             "ref": ref,
             "title": target.title,
             **{key: target.facts.get(key) for key in FACTS},
             "kind": target.kind,
         }
-        for position, (ref, target) in enumerate(zip(refs, targets, strict=True), 1)
+        for ref, target in zip(refs, targets, strict=True)
     ]
     return {
         **nothing("selection_required"),

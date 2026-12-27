@@ -611,6 +611,9 @@ couchloom_find_media:
     Finds films, series and episodes in the Stremio library, or YouTube videos, and returns them in
     order with a reference to play each. It plays nothing, but looking on YouTube opens the search
     on the TV. An episode needs the series title, season and episode.
+  # Traces are written to disk, and these would hold references.
+  trace:
+    stored_traces: 0
   fields:
     kind:
       name: Kind
@@ -660,6 +663,70 @@ couchloom_find_media:
         {% set ns.data = dict(ns.data, season=season, episode=episode) %}
         {% endif %}
         {{ dict(ns.data, area_id=area) if area is defined else ns.data }}
+      response_variable: result
+    - stop: ""
+      response_variable: result
+
+couchloom_play_result:
+  alias: Couchloom play result
+  description: >-
+    Plays one result of the latest lookup by its reference, once. Only the status "playing" means
+    that it plays. selection_required means the person must choose a stream on the TV. Never call it
+    again for the same result.
+  # Traces are written to disk, and these would hold references.
+  trace:
+    stored_traces: 0
+  fields:
+    ref:
+      name: Reference
+      description: The ref of the chosen result, exactly as the lookup returned it.
+      required: true
+      selector:
+        text: {}
+    resume:
+      name: Resume
+      description: True to go on from the saved position of a film or episode in Stremio.
+      selector:
+        boolean: {}
+    area:
+      name: Room
+      description: Room of the TV. Leave out when there is one TV.
+      selector:
+        area: {}
+  sequence:
+    - action: bigscreen_bridge.play_reference
+      data: >-
+        {{ dict({'ref': ref | string, 'resume': resume | default(false, true)},
+                **({'area_id': area} if area is defined else {})) }}
+      response_variable: result
+    - stop: ""
+      response_variable: result
+
+couchloom_show_results:
+  alias: Couchloom show results
+  description: >-
+    Shows the results of the latest lookup as a numbered list on the TV, in the order they were
+    returned, so the person can choose one with the remote.
+  # Traces are written to disk, and these would hold references.
+  trace:
+    stored_traces: 0
+  fields:
+    result_set:
+      name: Result set
+      description: The result_set the lookup returned.
+      required: true
+      selector:
+        text: {}
+    area:
+      name: Room
+      description: Room of the TV. Leave out when there is one TV.
+      selector:
+        area: {}
+  sequence:
+    - action: bigscreen_bridge.show_card
+      data: >-
+        {{ dict({'builtin': 'media_results', 'result_set': result_set | string},
+                **({'area_id': area} if area is defined else {})) }}
       response_variable: result
     - stop: ""
       response_variable: result

@@ -18,6 +18,7 @@ from .validation import number, pattern, text, url
 
 LIMIT = 12000  # bytes of a card as compact UTF-8 JSON
 SCHEMA = 1
+SHORTEST = 5  # seconds: the least a card with references may live
 FEATURE = "cards"  # in the snapshot's `features`: the bridge forwards cards
 UNAVAILABLE = ("glance_absent", "cards_unsupported", "layout_unsupported", "nothing_playing")
 UNKNOWN = "Unknown"
@@ -65,7 +66,7 @@ _BASE = vol.Schema(
         vol.Optional("state"): vol.In(["ready", "empty", "offline", "error"]),
         vol.Optional("items"): list,
         vol.Optional("page_size"): number(1, 8, integer=True),
-        vol.Optional("expires"): number(5, 3600, integer=True),
+        vol.Optional("expires"): number(SHORTEST, 3600, integer=True),
         vol.Optional("actions"): vol.All(
             [{vol.Required("label"): _text(40), vol.Required("ref"): REF}], vol.Length(max=4)
         ),
@@ -173,6 +174,28 @@ def now_playing_card(data, music_state):
         items.append(_row("Position", _clock(playing["position"]) + length))
     items.append(_row("State", playing["state"].capitalize()))
     return {"layout": "key_value", "title": "Now playing", "items": items}
+
+
+_KINDS = {"movie": "Film", "series": "Series", "episode": "Episode", "youtube": "YouTube"}
+
+
+def results_card(rows, expires):
+    """The results of a lookup to choose from, numbered as they were returned and said aloud."""
+    items = []
+    for number_, (ref, target) in enumerate(rows, 1):
+        facts = target.facts
+        details = [str(facts[key]) for key in ("year", "artist", "channel") if facts.get(key)]
+        if facts.get("season") and facts.get("episode"):
+            details.append(f"S{facts['season']} E{facts['episode']}")
+        details.append(_KINDS[target.kind])
+        items.append(
+            {
+                "label": clean(f"{facts.get('position', number_)}. {target.title}", 120),
+                "detail": clean(" - ".join(details), 160),
+                "ref": ref,
+            }
+        )
+    return {"layout": "list", "title": "Choose one", "items": items, "expires": expires}
 
 
 def _yes_no(value):

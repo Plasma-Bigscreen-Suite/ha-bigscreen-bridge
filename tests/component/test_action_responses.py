@@ -10,6 +10,7 @@ from custom_components.bigscreen_bridge.const import DOMAIN
 from custom_components.bigscreen_bridge.services import ACTIONS
 
 from ..fake_bridge import Failure
+from .test_camera_picker import cameras  # noqa: F401  (a fixture)
 
 URL = "https://www.youtube.com/watch?v=VIDEO_ID"
 SENT = {"command_id": "c-1", "status": "awaiting_approval", "action": "ask"}
@@ -137,3 +138,35 @@ async def test_a_target_without_a_television_is_refused(hass, setup_entry, secon
         with pytest.raises(ServiceValidationError) as caught:
             await answer(hass, "cast_stop", target)
         assert caught.value.translation_key == "no_target"
+
+
+async def test_camera_actions_send_signed_sources(hass, fake_bridge, cameras, setup_entry):  # noqa: F811
+    fake_bridge.results["glance_show"] = fake_bridge.results["glance_open"] = {"overlay_id": "o-1"}
+    await answer(hass, "show_overlay", {"camera_entity": "camera.garden", "snapshot_interval": 5})
+    content = fake_bridge.commands[-1]["content"]
+    assert (content["entity"], content["snapshot_interval"]) == ("camera.garden", 5)
+    both = ["camera.garden", "camera.front_door"]
+    await answer(hass, "open_experience", {"experience": "cameras", "camera_entities": both})
+    shown = fake_bridge.commands[-1]["params"]["cameras"]
+    assert [camera["entity"] for camera in shown] == both and all(c["sources"] for c in shown)
+
+
+async def test_a_camera_request_from_the_television_is_answered_once(
+    hass,
+    fake_bridge,
+    cameras,  # noqa: F811
+    setup_entry,
+    caplog,
+):
+    """A camera it was given before; when the answer fails, that is logged without details."""
+    fake_bridge.results["glance_show"] = {"overlay_id": "o-1"}
+    await answer(hass, "show_overlay", {"camera_entity": "camera.garden"})
+    sent = len(fake_bridge.commands)
+    content = {"type": "camera", "entity": "camera.garden"}
+    request = {"command": "show", "arguments": {"content": content}}
+    await setup_entry.runtime_data._glance_request(request)
+    assert len(fake_bridge.commands) == sent + 1
+    fake_bridge.results["glance_show"] = Failure("locked")
+    await setup_entry.runtime_data._glance_request(request)
+    assert "Could not answer a camera request from the television: BridgeClientError" in caplog.text
+    assert "authSig" not in caplog.text

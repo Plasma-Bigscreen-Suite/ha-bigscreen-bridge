@@ -1,7 +1,9 @@
 """Push updates with periodic reconnect and identity verification."""
 
 import logging
+import re
 import time
+from collections import deque
 from datetime import timedelta
 
 import aiohttp
@@ -9,7 +11,7 @@ from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryError, Ho
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
-from . import address
+from . import address, playback
 from .camera_sources import camera_objects, fill_sources
 from .client import (
     BridgeAuthError,
@@ -23,6 +25,8 @@ from .const import DOMAIN
 
 DIAGNOSTICS_INTERVAL = 30  # seconds between reads of the bridge's diagnostics
 EVENT = f"{DOMAIN}_event"
+SEEN = 64  # selections remembered by their request id, so a repeated one does nothing
+REFERENCE = re.compile(r"[A-Za-z0-9_-]{22}")
 LOGGER = logging.getLogger(__name__)
 
 
@@ -41,6 +45,7 @@ class BridgeCoordinator(DataUpdateCoordinator):
         self.diagnostics_at = 0.0
         self.event_listeners = []  # callables (event name, data) of the event entities
         self.sent_cameras = set()  # cameras sent to this television since the entry was loaded
+        self.selections = deque(maxlen=SEEN)  # request ids of the latest selections on the TV
         self.refused = False  # the TV's certificate changed: no more connections until paired again
         # The entry as this coordinator uses it; a change to anything else reloads the entry.
         self.applied = (dict(entry.data), dict(entry.options))
@@ -75,6 +80,9 @@ class BridgeCoordinator(DataUpdateCoordinator):
             return
         if name == "glance_request":
             # A request for Home Assistant to answer, not something that happened.
+            if data.get("command") == "select":
+                self._selected(data)
+                return
             self.hass.async_create_task(self._glance_request(data))
             return
         self.hass.bus.async_fire(
@@ -155,6 +163,26 @@ class BridgeCoordinator(DataUpdateCoordinator):
         LOGGER.info("Connected to %s over TLS; its certificate is pinned", self.entry.title)
         return secure
 
+    def _selected(self, data):
+        """A result chosen on a card with the remote: play it, at most once.
+
+        The bridge does not check who sent the selection and passes a repeated one on again, so
+        the request id and the reference decide here. The reference is never logged.
+        """
+        request_id, arguments = data.get("request_id"), data.get("arguments")
+        ref = arguments.get("ref") if isinstance(arguments, dict) else None
+        if not isinstance(request_id, str) or not 1 <= len(request_id) <= 128:
+            return
+        if request_id in self.selections or not isinstance(ref, str) or not REFERENCE.fullmatch(ref):
+            return
+        self.selections.append(request_id)
+        self.entry.async_create_background_task(self.hass, self._play_selected(ref), f"{DOMAIN} selection")
+
+    async def _play_selected(self, ref):
+        found = await playback.play(self.hass, self, None, ref, from_tv=True)
+        if found["code"]:
+            LOGGER.info("A selection on the television was not played: %s", found["code"])
+
     async def _glance_request(self, data):
         """Answer a camera request made on the television, for cameras it may have.
 
@@ -196,4 +224,5 @@ class BridgeCoordinator(DataUpdateCoordinator):
 
     async def async_close(self):
         self.closing = True
+        self.async_update_listeners()  # ends a wait for evidence that something plays
         await self.client.close()

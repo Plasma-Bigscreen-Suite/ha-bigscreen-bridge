@@ -202,6 +202,10 @@ class BridgeClient:
         self.reader = None
         self.pending = {}
 
+    @property
+    def connected(self):
+        return self.ws is not None and not self.ws.closed
+
     async def connect(self):
         try:
             async with asyncio.timeout(10):
@@ -266,7 +270,7 @@ class BridgeClient:
                 self.on_disconnect()
 
     async def command(self, command, **kwargs):
-        if not self.ws or self.ws.closed:
+        if not self.connected:
             raise BridgeClientError("Bridge is disconnected")
         request_id = str(uuid.uuid4())
         future = asyncio.get_running_loop().create_future()

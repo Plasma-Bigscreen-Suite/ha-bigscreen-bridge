@@ -123,6 +123,9 @@
     },
     "lookup_media": {
       "service": "mdi:movie-search-outline"
+    },
+    "play_reference": {
+      "service": "mdi:play-circle-outline"
     }
   }
 }
