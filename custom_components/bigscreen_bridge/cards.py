@@ -14,7 +14,7 @@ import re
 import voluptuous as vol
 from homeassistant.util import dt as dt_util
 
-from .context import build_context, clean, finite
+from .context import build_context, clean, finite, visible
 from .entity import APP_NAMES
 from .references import Refused
 from .validation import number, pattern, text
@@ -39,9 +39,13 @@ def _sendable(value):
     return value
 
 
+def _visible(value):
+    return visible(value) if isinstance(value, str) else value
+
+
 def _text(high, low=1):
-    """Plain text; also without the control characters U+0080 to U+009F that `text` lets pass."""
-    return vol.All(text(low, high), _sendable, vol.Match(r"^[^\x80-\x9f]*\Z"))
+    """Plain text, less the characters nobody sees; U+0080 to U+009F, which `text` lets pass, are refused."""
+    return vol.All(_visible, text(low, high), _sendable, vol.Match(r"^[^\x80-\x9f]*\Z"))
 
 
 def _valid_host(host):
@@ -228,7 +232,7 @@ def _clock(seconds):
     return f"{hours}:{minutes:02}:{seconds:02}" if hours else f"{minutes}:{seconds:02}"
 
 
-def _music(state):
+def music_playing(state):
     """What Music Assistant's player plays, in the keys of the context's `now_playing`."""
     get = state.attributes.get
     position, duration = finite(get("media_position")), finite(get("media_duration"))
@@ -251,7 +255,7 @@ def now_playing_card(data, music_state, words):
     """What plays now, or None. `music_state`: Music Assistant's player for Couchside, if any."""
     playing = build_context(data)["now_playing"] or {}
     if music_state is not None and (playing.get("app") or data.get("active_app")) == "couchside":
-        playing = _music(music_state)
+        playing = music_playing(music_state)
     if playing.get("state") not in ("playing", "paused", "buffering"):
         return None
     rows = [("title", playing["title"])]

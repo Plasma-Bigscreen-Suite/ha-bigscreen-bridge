@@ -203,3 +203,16 @@ def test_an_imdb_id_is_only_ever_an_imdb_id():
 def test_clean_keeps_the_limit_it_is_given():
     assert clean("abcdef", 3) == "abc"
     assert clean(None) is None
+
+
+@pytest.mark.parametrize(
+    "hidden", ["\u200b", "\u202e", "\u2066", "\ufeff", "\xad", "\U000e0041", "\U000e007f"]
+)
+def test_invisible_characters_are_dropped(hidden):
+    assert clean(f"Sto{hidden}rm{hidden}") == "Storm"
+    assert clean(hidden * 3) is None
+
+
+@pytest.mark.parametrize("text", ["\U0001f468\u200d\U0001f373", "\u0645\u06cc\u200c\u062e", "\u2764\ufe0f"])
+def test_the_joiners_that_emoji_and_scripts_need_stay(text):
+    assert clean(text) == text

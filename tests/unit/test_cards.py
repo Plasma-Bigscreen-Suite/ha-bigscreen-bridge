@@ -279,6 +279,16 @@ def test_lengths_count_characters_not_units_or_bytes():
             CARD(with_item(layout, **{key: film * (most + 1)}))
 
 
+def test_invisible_characters_never_reach_a_card():
+    hidden = "\U000e0041\u202e\u200b"
+    card = {**minimal_card("list"), "title": f"Sto{hidden}rm", "items": [{"label": f"{hidden}x" + "y" * 119}]}
+    found = CARD(card)
+    assert (found["title"], found["items"]) == ("Storm", [{"label": "x" + "y" * 119}])
+    assert CARD(with_item("list", label="\u2764\ufe0f\u200d"))["items"][0]["label"] == "\u2764\ufe0f\u200d"
+    with pytest.raises(vol.Invalid):
+        CARD({**card, "title": hidden})
+
+
 def test_integral_numbers_are_integers():
     found = CARD({**minimal_card("text"), "schema": 1.0, "page_size": 2.0, "expires": 60.0})
     assert [repr(found[key]) for key in ("schema", "page_size", "expires")] == ["1", "2", "60"]

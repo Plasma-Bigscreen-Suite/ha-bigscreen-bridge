@@ -17,11 +17,19 @@ ROWS, PLAYERS = 16, 8  # the most interruptions, and players of each, that are p
 EPISODE = re.compile(r"S(\d{1,4})E(\d{1,4})")
 
 
+def visible(value):
+    """`value` without the characters nobody sees, such as text direction and Unicode tags.
+
+    They can hide words that only a machine reads. The two joiners are parts of emoji and scripts.
+    """
+    return "".join(c for c in value if c in "\u200c\u200d" or unicodedata.category(c) != "Cf")
+
+
 def clean(value, limit=200):
     """`value` as one line of plain text of at most `limit` characters; None when there is none."""
     if not isinstance(value, str):
         return None
-    value = "".join(c for c in value if c.isspace() or unicodedata.category(c) not in ("Cc", "Cs"))
+    value = "".join(c for c in visible(value) if c.isspace() or unicodedata.category(c) not in ("Cc", "Cs"))
     value = re.sub(r"\s+", " ", value)
     return value.strip()[:limit].strip() or None
 
