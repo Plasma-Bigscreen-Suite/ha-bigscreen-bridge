@@ -4,12 +4,12 @@ A card is data only: plain text, numbers, artwork addresses and opaque reference
 is refused here, by the bridge and by Glance, so a card can carry no action, script or markup.
 """
 
-import json
 import math
 
 import voluptuous as vol
 from homeassistant.util import dt as dt_util
 
+from .client import compact
 from .context import build_context, clean, finite
 from .entity import APP_NAMES
 from .references import Refused
@@ -94,7 +94,7 @@ CARD = vol.Schema(vol.All(_BASE, _whole_card))
 def encode(card):
     """The content object Glance takes; Refused when it is too large."""
     content = {"type": "card", "schema": SCHEMA, **card}
-    if len(json.dumps(content, separators=(",", ":"), ensure_ascii=False).encode()) > LIMIT:
+    if len(compact(content).encode()) > LIMIT:
         raise Refused("card_too_large")
     return content
 

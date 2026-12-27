@@ -24,6 +24,7 @@ from . import snapshots
 
 TOKEN = "t" * 48
 DEVICE_ID = snapshots.DEVICE_ID
+MAX_MESSAGE = 16384  # bytes of a WebSocket message the bridge accepts; it closes on a larger one
 
 
 def identity():
@@ -74,6 +75,7 @@ class FakeBridge:
             "diagnostics": copy.deepcopy(snapshots.DIAGNOSTICS),
         }
         self.commands = []
+        self.frames = []  # the text of every request, as it was sent
         self.tokens = {TOKEN}
         self.handshake_status = None
         self.first_message = None
@@ -205,7 +207,7 @@ class FakeBridge:
         header = request.headers.get("Authorization", "")
         if header.removeprefix("Bearer ") not in self.tokens:
             return web.Response(status=401)
-        ws = web.WebSocketResponse()
+        ws = web.WebSocketResponse(max_msg_size=MAX_MESSAGE)
         await ws.prepare(request)
         self.connections += 1
         self.sockets.add(ws)
@@ -215,6 +217,7 @@ class FakeBridge:
             async for msg in ws:
                 if msg.type != WSMsgType.TEXT:
                     break
+                self.frames.append(msg.data)
                 request_data = json.loads(msg.data)
                 if not isinstance(request_data, dict):
                     break

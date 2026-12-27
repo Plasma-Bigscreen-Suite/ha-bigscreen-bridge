@@ -3,6 +3,7 @@
 import asyncio
 import contextlib
 import hashlib
+import json
 import re
 import ssl
 import uuid
@@ -15,6 +16,19 @@ COMMAND_TIMEOUT = 100
 
 # An origin as Glance reports it: lower-case scheme and host, the port always written out.
 ORIGIN = re.compile(r"https?://(?:[a-z0-9.-]{1,253}|\[[0-9a-f:.]{2,45}\]):[0-9]{1,5}")
+
+
+def compact(message):
+    """`message` as JSON in as few bytes as it takes: the bridge refuses a frame over 16384 bytes.
+
+    Text goes as plain UTF-8; escaped, a letter outside ASCII would take up to three times the room.
+    """
+    text = json.dumps(message, ensure_ascii=False, separators=(",", ":"))
+    try:
+        text.encode()
+    except UnicodeEncodeError:  # half a surrogate pair has no UTF-8 form; escaped, it can be sent
+        return json.dumps(message, separators=(",", ":"))
+    return text
 
 
 class BridgeClientError(Exception):
@@ -242,7 +256,7 @@ class BridgeClient:
         future = asyncio.get_running_loop().create_future()
         self.pending[request_id] = future
         try:
-            await self.ws.send_json({"id": request_id, "command": command, **kwargs})
+            await self.ws.send_str(compact({"id": request_id, "command": command, **kwargs}))
             # A cold launch waits for a window, then readiness, then the navigation itself.
             response = await asyncio.wait_for(future, COMMAND_TIMEOUT)
             if not response["ok"]:

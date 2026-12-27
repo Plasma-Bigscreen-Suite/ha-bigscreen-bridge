@@ -9,7 +9,7 @@ from homeassistant.helpers import entity_registry as er
 
 from custom_components.bigscreen_bridge.const import DOMAIN
 
-from ..fake_bridge import Failure
+from ..fake_bridge import MAX_MESSAGE, Failure
 from ..snapshots import cards_state, dune, minimal_card, playing
 from . import setup, unload
 from .test_assist_tools import assist_api, call
@@ -118,6 +118,27 @@ async def test_locked_is_reported(hass, fake_bridge, tv, failure, status, code):
 async def test_card_too_large_is_an_answer(hass, fake_bridge, tv):
     items = [{"label": "\U0001f3ac" * 120, "detail": "\U0001f3ac" * 40}] * 24
     found = await show(hass, card={"layout": "list", "title": "T", "items": items})
+    assert (found["status"], found["code"]) == ("error", "card_too_large")
+    assert fake_bridge.commands == []
+
+
+def cyrillic(detail):
+    """A list card whose text is legal; `detail`: the characters of each item's second line."""
+    items = [{"label": "Ж" * 120, "detail": "я" * detail}] * 24
+    return {"layout": "list", "title": "Дюна \U0001f3ac", "items": items}
+
+
+async def test_a_large_card_is_sent_as_plain_utf8_within_the_bridges_limit(hass, fake_bridge, tv):
+    assert (await show(hass, card=cyrillic(100)))["status"] == "shown"
+    frame = fake_bridge.frames[-1]
+    assert 11000 < len(frame.encode()) < MAX_MESSAGE
+    assert "Дюна \U0001f3ac" in frame and "\\u" not in frame
+    assert len(json.dumps(json.loads(frame))) > MAX_MESSAGE  # escaped, the bridge would refuse it
+    assert fake_bridge.connections == 1
+
+
+async def test_a_card_over_the_budget_in_utf8_is_refused_before_sending(hass, fake_bridge, tv):
+    found = await show(hass, card=cyrillic(120))
     assert (found["status"], found["code"]) == ("error", "card_too_large")
     assert fake_bridge.commands == []
 
