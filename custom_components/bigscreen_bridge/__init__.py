@@ -4,7 +4,7 @@ from homeassistant.const import Platform
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import issue_registry as ir
 
-from . import address, services, timers
+from . import address, references, services, timers
 from .const import DOMAIN
 from .coordinator import BridgeCoordinator
 
@@ -55,6 +55,7 @@ async def async_reload_entry(hass, entry):
 
 async def async_unload_entry(hass, entry):
     if await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
+        references.store(hass).forget(entry.entry_id)
         await entry.runtime_data.async_close()
         return True
     return False

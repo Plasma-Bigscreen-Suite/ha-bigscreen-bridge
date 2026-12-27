@@ -12,6 +12,7 @@ from homeassistant.util import dt as dt_util
 
 from .context import build_context, clean, finite
 from .entity import APP_NAMES
+from .references import Refused
 from .validation import number, pattern, text, url
 
 LIMIT = 12000  # bytes of a card as compact UTF-8 JSON
@@ -19,14 +20,6 @@ SCHEMA = 1
 FEATURE = "cards"  # in the snapshot's `features`: the bridge forwards cards
 UNAVAILABLE = ("glance_absent", "cards_unsupported", "layout_unsupported", "nothing_playing")
 UNKNOWN = "Unknown"
-
-
-class Refused(Exception):
-    """A request that is not carried out, with the code the caller gets."""
-
-    def __init__(self, code):
-        super().__init__(code)
-        self.code = code
 
 
 def _text(high, low=1):

@@ -7,6 +7,7 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 
 from custom_components.bigscreen_bridge.const import DOMAIN
+from custom_components.bigscreen_bridge.references import Target, store
 
 from ..fake_bridge import DEVICE_ID, TOKEN
 from ..snapshots import LIGHTS, SENDSPIN, app, snapshot
@@ -74,6 +75,21 @@ async def test_unload_closes_the_connection(hass, fake_bridge, setup_entry):
     await hass.async_block_till_done()
     assert setup_entry.state is ConfigEntryState.NOT_LOADED
     await fake_bridge.until_disconnected()
+
+
+async def test_unload_forgets_the_references_of_that_television(hass, fake_bridge, setup_entry):
+    target = Target("stremio", "movie", "tt1160419", "Dune", "movie", {})
+    mine, _ = store(hass).issue(setup_entry.entry_id, None, [target])
+    other, _ = store(hass).issue("another television", None, [target])
+    with patch.object(hass.config_entries, "async_unload_platforms", return_value=False):
+        assert not await hass.config_entries.async_unload(setup_entry.entry_id)
+    assert store(hass).listing(mine, setup_entry.entry_id)  # still loaded, still valid
+    hass.config_entries.async_get_entry(setup_entry.entry_id)._async_set_state(
+        hass, ConfigEntryState.LOADED, None
+    )
+    assert await hass.config_entries.async_unload(setup_entry.entry_id)
+    assert store(hass).listing(mine, setup_entry.entry_id) == []
+    assert store(hass).listing(other, "another television")
 
 
 async def test_setup_fails_cleanly_when_a_platform_fails(hass, fake_bridge, entry):
