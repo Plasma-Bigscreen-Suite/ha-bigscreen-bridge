@@ -122,6 +122,28 @@ async def test_playing_needs_matching_evidence(hass, fake_bridge, tv):
     assert (found["status"], found["code"]) == ("requested", None)
 
 
+async def test_what_played_before_the_command_is_no_evidence(hass, fake_bridge, tv):
+    _, refs = await find(hass, fake_bridge)
+    await push(hass, fake_bridge, tv, apps=watching(SECOND))
+    found = await act(hass, "play_reference", ref=refs[1])
+    assert (found["status"], len(opens(fake_bridge))) == ("requested", 1)
+
+
+async def test_the_last_snapshot_of_a_lost_connection_is_no_evidence(hass, fake_bridge, tv, monkeypatch):
+    """The television says that it plays, then the connection drops before the wait begins."""
+    _, refs = await find(hass, fake_bridge)
+    confirmed = playback._confirmed
+
+    async def lost(*args):
+        await push(hass, fake_bridge, tv, apps=watching(SECOND))
+        await fake_bridge.drop()
+        await until(lambda: not tv.runtime_data.last_update_success)
+        return await confirmed(*args)
+
+    monkeypatch.setattr(playback, "_confirmed", lost)
+    assert (await act(hass, "play_reference", ref=refs[1]))["status"] == "requested"
+
+
 async def test_unloading_ends_the_wait_for_evidence(hass, fake_bridge, entry, clock, monkeypatch):
     monkeypatch.setattr(lookup, "READ_PAUSE", 0)
     fake_bridge.state = media_tv()
@@ -237,7 +259,12 @@ async def test_stremio_resume_is_playing_only_with_evidence(hass, fake_bridge, t
     assert (await act(hass, "play_reference", ref=refs[0], resume=True))["status"] == "requested"
     _, refs = await find(hass, fake_bridge, "episode", "Dune", season=1, episode=2)
     episode = dune(type="series", content_id="tt0142032", video_id="tt0142032:1:2")
-    await push(hass, fake_bridge, tv, apps=[episode])
+
+    async def resumed(request):
+        await fake_bridge.push(apps=[episode])
+        return {"delivery": "playing_requested"}
+
+    fake_bridge.results["open"] = resumed
     assert (await act(hass, "play_reference", ref=refs[0], resume=True))["status"] == "playing"
     sent = opens(fake_bridge)[0]
     assert sent["content_id"] == {"series_id": "tt0142032", "video_id": "tt0142032:1:2"}
@@ -351,8 +378,7 @@ async def select(bridge, ref, request_id="r-1", **arguments):
 async def settle(hass, bridge, entry):
     """Wait until everything the bridge sent before now has been taken in and acted on."""
     await push(hass, bridge, entry, name=bridge.state["name"])
-    await asyncio.sleep(0.1)
-    await hass.async_block_till_done()
+    await hass.async_block_till_done(wait_background_tasks=True)
 
 
 async def test_remote_selection_redeems_for_this_tv(hass, hass_admin_user, fake_bridge, tv):

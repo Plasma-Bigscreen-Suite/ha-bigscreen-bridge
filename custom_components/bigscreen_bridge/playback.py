@@ -2,7 +2,7 @@
 
 The reference is used up before anything is sent, so no repeat of a call can send twice. Then the
 result is checked against the television as it is now, and one command goes out. "playing" is
-reported only when the television shows that very content playing.
+reported only when the television shows that very content playing after the command was sent.
 """
 
 import asyncio
@@ -37,15 +37,24 @@ def evidence(data, target):
     return media.get("state") == "playing" and media.get(key) == wanted
 
 
-async def _confirmed(coordinator, target):
-    """Wait for the evidence in the snapshots the bridge pushes; nothing is asked of the television."""
-    if evidence(coordinator.data, target):
+async def _confirmed(coordinator, target, before):
+    """Wait for the evidence in the snapshots the bridge pushes; nothing is asked of the television.
+
+    `before`: the snapshot from before the command. It is no evidence, and neither is the last one
+    of a connection that is lost.
+    """
+
+    def seen():
+        current = coordinator.last_update_success and coordinator.data is not before
+        return current and evidence(coordinator.data, target)
+
+    if seen():
         return True
     done = asyncio.Event()
 
     @callback
     def changed():
-        if coordinator.closing or evidence(coordinator.data, target):
+        if coordinator.closing or seen():
             done.set()
 
     remove = coordinator.async_add_listener(changed)
@@ -56,7 +65,7 @@ async def _confirmed(coordinator, target):
         return False
     finally:
         remove()
-    return evidence(coordinator.data, target)
+    return seen()
 
 
 async def _refusal(coordinator, target):
@@ -76,6 +85,7 @@ async def _refusal(coordinator, target):
 async def _open(coordinator, target, resume):
     """Send the one command; the answer of `play_reference` for it."""
     options = {"resume": resume} if target.app == "stremio" else {}
+    before = coordinator.data
     try:
         result = await coordinator.client.command(
             "open",
@@ -94,7 +104,7 @@ async def _open(coordinator, target, resume):
     chooses = section(result).get("delivery") in ("detail", "stream_selection")
     if target.app == "stremio" and (chooses or not resume):
         return _answer("selection_required", None, target)
-    playing = await _confirmed(coordinator, target)
+    playing = await _confirmed(coordinator, target, before)
     return _answer("playing" if playing else "requested", None, target)
 
 
