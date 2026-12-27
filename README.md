@@ -417,6 +417,14 @@ script:
 Expose `script.tv_controls` under **Settings → Voice assistants → Expose**. More
 examples are in [examples/automations.yaml](examples/automations.yaml).
 
+### Tools for a conversation agent
+
+Five actions answer a conversation agent: what is playing, cards, looking things up, playing a result,
+and live sources you choose. [docs/couchloom.md](docs/couchloom.md) says how to give an agent these and the
+other actions as tools, [examples/scripts.yaml](examples/scripts.yaml) has the scripts, and
+[docs/couchloom-prompt.md](docs/couchloom-prompt.md) a prompt. All of it has been run in Home Assistant
+against a stand-in bridge only, not yet with a real bridge, Glance or language model.
+
 ## Install
 
 1. In HACS open the menu, choose **Custom repositories**, add

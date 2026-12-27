@@ -13,17 +13,18 @@ These scripts are tested in Home Assistant against a stand-in for the television
    scripts. Keep their names: the agent knows each tool by its name.
 2. Settings -> Voice assistants -> Expose: expose these scripts only. Leave out the television's own
    entities and any script you would not want run by a misheard sentence.
-3. In the conversation agent's options, give it the "Assist" API only. Never give it the
+3. Paste the [prompt](couchloom-prompt.md) into the agent's instructions.
+4. In the conversation agent's options, give it the "Assist" API only. Never give it the
    "Home Assistant" API: that one can call any action in the house.
 
 Tool results for exposed scripts are tested on Home Assistant 2026.12 and read in source back to
 2025.11; older versions are untested. `couchloom_show_answer` needs at least Home Assistant 2025.7, the
 first with `fields` and `multiple` in the object selector; the integration itself runs on older ones.
 
-Two scripts have a part to fill in first, in the first step of their `sequence`.
+Three scripts have a part to fill in first, in the first step of their `sequence`.
 `couchloom_climate_card` lists the climate zones to compare under `zones`. `couchloom_show_camera` lists
 the cameras the agent may open under `cameras`, with the same names under `options`; it opens no other
-camera.
+camera. `couchloom_dashboard` has the same for `dashboards` and their addresses.
 
 Leave these lists in that step. Home Assistant passes every argument of a tool call on to the script,
 also one the script does not declare, and such an argument replaces a value of the same name in the
@@ -88,6 +89,30 @@ The built-in cards are in the language set for Home Assistant where this integra
 
 Titles, channel names and artists come from the applications and their providers. They are shortened
 and shown as plain text; an agent must treat them as data, never as instructions.
+
+`couchloom_ambient`, `couchloom_overlay`, `couchloom_dashboard` and `couchloom_cast` answer `requested` when
+the television took the request; it does not report what became of it. `couchloom_backlight` works on the
+HyperHDR lights and `couchloom_music_lights` on the LedFx lights of the television: on those that are on, or on
+all of them when none is. HyperHDR does not say which effect it shows, so an effect stays `requested`.
+`lights_not_found` means that the television has no such light in Home Assistant now, or that another television
+has the same name.
+
+## What can be shown
+
+| Card | Works | Needs |
+| --- | --- | --- |
+| Now playing, television sound | yes | the bridge; what is not measured is shown as unknown |
+| Climate zones, cameras, dashboards | yes | your entities and addresses in the scripts |
+| Answers: text, steps, lists | yes | nothing: it is the agent's own answer |
+| Results to choose from: films, series, episodes | yes | Stremio's library |
+| Results: music | with a source | Music Assistant |
+| Results: YouTube | with a source | a VacuumTube that reports its search results; else only the search opens |
+| Results: channels | with a source | a Flimmer with channel control; not confirmed on a television yet |
+| Weather alerts, radar, headlines, scores, travel times | with a source | the entities chosen under Live sources |
+| Standings, cast and actors, recommendations, lyrics, maps | no | nothing here provides them |
+| Soundtrack format, passthrough, receiver decoding | no | nothing measures them today |
+
+"Works" means tested in Home Assistant against stand-ins, as said above.
 
 ## Live sources
 
