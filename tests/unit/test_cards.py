@@ -120,6 +120,23 @@ def test_schema_bounds(card):
         CARD(card)
 
 
+@pytest.mark.parametrize(
+    "card",
+    [
+        {**minimal_card("text"), "title": "half \ud83c"},
+        {**minimal_card("text"), "summary": "\udfac"},
+        with_item("text", text="half \ud83c"),
+        with_item("list", detail="half \ud83c"),
+        with_item("comparison", values=["ok", "\ud800"]),
+        with_item("poster_grid", image="https://example.com/\ud83c.jpg"),
+        {**minimal_card("chart"), "unit": "\udfff"},
+    ],
+)
+def test_half_a_surrogate_pair_is_refused_with_a_clear_error(card):
+    with pytest.raises(vol.Invalid, match="not valid Unicode"):
+        CARD(card)
+
+
 def test_card_over_the_byte_limit_is_refused_here():
     card = CARD(
         {

@@ -7,6 +7,7 @@ is refused here, by the bridge and by Glance, so a card can carry no action, scr
 import math
 
 import voluptuous as vol
+from homeassistant.helpers import config_validation as cv
 from homeassistant.util import dt as dt_util
 
 from .client import compact
@@ -22,13 +23,20 @@ UNAVAILABLE = ("glance_absent", "cards_unsupported", "layout_unsupported", "noth
 UNKNOWN = "Unknown"
 
 
+def _sendable(value):
+    """Half a surrogate pair has no UTF-8 form, so it could not be sent to the television."""
+    if any("\ud800" <= c <= "\udfff" for c in value):
+        raise vol.Invalid("not valid Unicode text: it has half of a surrogate pair")
+    return value
+
+
 def _text(high, low=1):
-    """Plain text; also without the control characters and lone surrogates `text` lets pass."""
-    return vol.All(text(low, high), vol.Match(r"^[^\x80-\x9f\ud800-\udfff]*\Z"))
+    """Plain text; also without the control characters U+0080 to U+009F that `text` lets pass."""
+    return vol.All(text(low, high), _sendable, vol.Match(r"^[^\x80-\x9f]*\Z"))
 
 
 REF = pattern(r"[A-Za-z0-9_-]{22}")
-IMAGE = vol.All(url, vol.Length(max=1024))
+IMAGE = vol.All(cv.string, _sendable, url, vol.Length(max=1024))
 _LABEL, _DETAIL = vol.Required("label"), vol.Optional("detail")
 # layout -> (one item, the most items, the default page size)
 LAYOUTS = {

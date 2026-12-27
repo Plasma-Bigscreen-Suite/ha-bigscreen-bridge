@@ -7,6 +7,8 @@ import pytest
 import voluptuous as vol
 from homeassistant.helpers import entity_registry as er
 
+from custom_components.bigscreen_bridge.cards import LIMIT, encode
+from custom_components.bigscreen_bridge.client import compact
 from custom_components.bigscreen_bridge.const import DOMAIN
 
 from ..fake_bridge import MAX_MESSAGE, Failure
@@ -135,6 +137,20 @@ async def test_a_large_card_is_sent_as_plain_utf8_within_the_bridges_limit(hass,
     assert "Дюна \U0001f3ac" in frame and "\\u" not in frame
     assert len(json.dumps(json.loads(frame))) > MAX_MESSAGE  # escaped, the bridge would refuse it
     assert fake_bridge.connections == 1
+
+
+async def test_the_largest_cjk_card_goes_out_in_one_frame(hass, fake_bridge, tv):
+    card = {"layout": "text", "title": "沙丘", "items": [{"text": "沙" * 600}] * 6 + [{"text": "丘"}]}
+    room = LIMIT - len(compact(encode(card)).encode())
+    card["items"][-1] = {"text": "丘" * (1 + room // 3) + "x" * (room % 3)}
+    assert len(compact(encode(card)).encode()) == LIMIT
+    assert (await show(hass, card=card))["status"] == "shown"
+    (frame,) = fake_bridge.frames[-1:]
+    assert LIMIT < len(frame.encode()) < MAX_MESSAGE
+    assert "沙丘" in frame and json.loads(frame)["content"]["items"] == card["items"]
+    assert fake_bridge.connections == 1
+    card["items"][-1]["text"] += "x"
+    assert (await show(hass, card=card))["code"] == "card_too_large"
 
 
 async def test_a_card_over_the_budget_in_utf8_is_refused_before_sending(hass, fake_bridge, tv):
