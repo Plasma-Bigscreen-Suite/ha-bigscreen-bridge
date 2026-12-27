@@ -15,7 +15,7 @@ from custom_components.bigscreen_bridge.references import Target, store
 from ..fake_bridge import MAX_MESSAGE, Failure
 from ..snapshots import cards_state, dune, minimal_card, playing
 from . import setup, unload
-from .test_assist_tools import assist_api, call
+from .test_assist_tools import OWN, assist_api, call
 from .test_camera_picker import cameras  # noqa: F401  (a fixture)
 
 TEXT = {"layout": "text", "title": "Everest", "items": [{"text": "It is 29,032 feet high."}]}
@@ -306,6 +306,43 @@ async def test_camera_script_opens_the_fullscreen_camera(
         assert "Front door" in found["cameras"]
     assert fake_bridge.commands == []
     assert "authSig" not in json.dumps(found)
+
+
+@pytest.mark.parametrize(
+    ("refusal", "status", "code"),
+    [
+        (Failure("unsupported"), "unavailable", "unsupported"),
+        (Failure("untrusted"), "error", "untrusted_origin"),
+        (Failure("command_timeout"), "requested", "command_timeout"),
+    ],
+)
+async def test_a_refused_camera_is_a_result(
+    hass,
+    hass_admin_user,
+    fake_bridge,
+    cameras,  # noqa: F811
+    tv,
+    refusal,
+    status,
+    code,
+):
+    fake_bridge.results["glance_open"] = refusal
+    api = await assist_api(hass, hass_admin_user, "couchloom_show_camera")
+    found = await call(api, "couchloom_show_camera", camera="Front door")
+    assert found == {"status": status, "code": code, "tv": "Living room TV"}
+    assert len(fake_bridge.commands) == 1
+
+
+@pytest.mark.parametrize("missing", ["camera.replace_me_1", "camera.Front-Door", "front_door", None])
+async def test_a_camera_that_does_not_exist_is_a_result(
+    hass, hass_admin_user, fake_bridge, tv, monkeypatch, missing
+):
+    """The example as it comes, and an id that is misspelt or left empty."""
+    monkeypatch.setitem(OWN, "camera.replace_me_1", str(missing or '""'))
+    api = await assist_api(hass, hass_admin_user, "couchloom_show_camera")
+    found = await call(api, "couchloom_show_camera", camera="Front door")
+    assert found == {"status": "error", "code": "camera_not_found", "tv": "Living room TV"}
+    assert fake_bridge.commands == []
 
 
 async def test_camera_script_ignores_a_camera_list_from_the_caller(

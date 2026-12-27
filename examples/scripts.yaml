@@ -741,6 +741,14 @@ couchloom_show_camera:
       then:
         - stop: ""
           response_variable: tv
+    # What is no entity id at all. The action itself answers this code for a camera that does not exist.
+    - if: >-
+        {{ cameras[camera] | string is not match('camera\.[a-z0-9_]+\Z', true) }}
+      then:
+        - variables:
+            result: "{{ {'status': 'error', 'code': 'camera_not_found', 'tv': tv.tv} }}"
+        - stop: ""
+          response_variable: result
     - action: bigscreen_bridge.open_experience
       data: >-
         {{ dict({'experience': 'camera', 'camera_entity': cameras[camera], 'presentation': 'fullscreen'},

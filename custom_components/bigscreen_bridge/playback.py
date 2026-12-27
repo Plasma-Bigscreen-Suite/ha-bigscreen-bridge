@@ -7,9 +7,9 @@ reported only when the television shows that very content start to play after th
 
 import asyncio
 import contextlib
+import logging
 
 from homeassistant.core import callback
-from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.event import async_track_state_change_event
 
 from .cards import music_playing
@@ -19,6 +19,7 @@ from .lookup import search_results
 from .media_player import couchside_music
 from .references import Refused, store
 
+_LOGGER = logging.getLogger(__name__)
 DEADLINE = 45.0  # seconds playing may take in all: somebody waits for the answer
 EVIDENCE_TIMEOUT = 10.0  # seconds for the television to show that it plays
 # A song or video starts again when its position goes from later than DRIFT seconds after it to at most
@@ -121,20 +122,26 @@ async def _open_music(hass, coordinator, target, context):
     entity_id = couchside_music(hass, coordinator.data).entity_id
     start = _on_music(hass, entity_id, target)
     try:
-        await hass.services.async_call(
-            "media_player",
-            "play_media",
-            {"entity_id": entity_id, "media_content_id": target.content_id, "media_content_type": "music"},
-            blocking=True,
-            context=context,
-        )
+        try:
+            await hass.services.async_call(
+                "media_player",
+                "play_media",
+                {
+                    "entity_id": entity_id,
+                    "media_content_id": target.content_id,
+                    "media_content_type": "music",
+                },
+                blocking=True,
+                context=context,
+            )
+        except Exception as exc:  # also the errors of Music Assistant's client library
+            _LOGGER.debug("Music Assistant could not play: %s", type(exc).__name__)
+            return _answer("error", "music_failed", target)
         if "couchside_now_playing" in application(coordinator.data, "couchside").get("content_types", []):
             with contextlib.suppress(*ERRORS):  # the music plays, seen or not
                 shown = {"content_type": "now_playing", "content_id": ""}
                 await coordinator.client.command("open", app="couchside", **shown)
         return _answer("playing" if await start.seen() else "requested", None, target)
-    except HomeAssistantError:
-        return _answer("error", "music_failed", target)
     finally:
         start.close()
 

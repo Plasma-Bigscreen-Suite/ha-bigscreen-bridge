@@ -6,7 +6,7 @@ from datetime import timedelta
 
 import pytest
 from homeassistant.core import Context, SupportsResponse
-from homeassistant.exceptions import HomeAssistantError
+from homeassistant.exceptions import HomeAssistantError, ServiceNotFound
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant.common import MockConfigEntry
@@ -223,7 +223,7 @@ def music(hass, tv):
     async def play_media(service_call):
         found.plays.append(service_call)
         found.asked.set()
-        if isinstance(found.starts, Exception):
+        if isinstance(found.starts, BaseException):
             raise found.starts
         if found.starts:
             hass.states.async_set(found.player, "playing", {"media_content_id": found.starts})
@@ -385,6 +385,22 @@ async def test_a_song_that_was_already_playing_must_start_again(
         hass.states.async_set(music.player, state, {**song, **attributes})
         await asyncio.sleep(0)
     assert (await asking)["status"] == status
+
+
+@pytest.mark.parametrize("error", [RuntimeError("client library"), TimeoutError(), ServiceNotFound("a", "b")])
+async def test_music_that_fails_in_any_way_is_a_result(hass, fake_bridge, tv, music, error):
+    music.reply["tracks"], music.starts = [TRACK], error
+    (row,) = (await find(hass, "giorgio", "track"))["results"]
+    found = await act(hass, "play_reference", ref=row["ref"])
+    assert (found["status"], found["code"]) == ("error", "music_failed")
+    assert len(music.plays) == 1 and fake_bridge.commands == []
+
+
+async def test_music_that_is_given_up_is_not_called_failed(hass, fake_bridge, tv, music):
+    music.reply["tracks"], music.starts = [TRACK], asyncio.CancelledError()
+    (row,) = (await find(hass, "giorgio", "track"))["results"]
+    with pytest.raises(asyncio.CancelledError):
+        await act(hass, "play_reference", ref=row["ref"])
 
 
 async def test_music_that_is_refused_or_gone(hass, fake_bridge, tv, music):
