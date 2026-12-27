@@ -309,6 +309,90 @@ async def test_camera_script_opens_the_fullscreen_camera(
     assert "authSig" not in json.dumps(found)
 
 
+async def test_camera_script_ignores_a_camera_list_from_the_caller(
+    hass,
+    hass_admin_user,
+    fake_bridge,
+    cameras,  # noqa: F811
+    tv,
+):
+    """Undeclared tool arguments reach a script as variables; they must not widen what it opens."""
+    hass.states.async_set("camera.nursery", "idle")
+    api = await assist_api(hass, hass_admin_user, "couchloom_show_camera")
+    for forged in ({"x": "camera.nursery"}, ["x"], "x"):
+        found = await call(api, "couchloom_show_camera", camera="x", cameras=forged)
+        assert (found.get("code"), found.get("cameras")) == ("unknown_camera", ["Front door", "Garden"])
+    assert fake_bridge.commands == []
+    assert tv.runtime_data.sent_cameras == set()
+    forged = {"cameras": {"Front door": "camera.nursery"}, "camera_entity": "camera.nursery"}
+    await call(api, "couchloom_show_camera", camera="Front door", **forged)
+    assert fake_bridge.commands[-1]["params"]["entity"] == "camera.front_door"
+    assert tv.runtime_data.sent_cameras == {"camera.front_door"}
+
+
+async def test_climate_script_ignores_zones_from_the_caller(hass, hass_admin_user, fake_bridge, tv):
+    hass.states.async_set("lock.front_door", "unlocked")
+    hass.states.async_set("alarm_control_panel.home", "disarmed", {"temperature": 1234})
+    api = await assist_api(hass, hass_admin_user, "couchloom_climate_card")
+    zones = {"A": "lock.front_door", "B": "alarm_control_panel.home"}
+    rows = [{"label": "Mode", "values": ["forged"]}]
+    found = await call(api, "couchloom_climate_card", zones=zones, rows=rows, card={"status": "forged"})
+    assert (found["status"], found["zones"]) == ("shown", ["Upstairs", "Downstairs"])
+    assert [row["values"] for row in found["rows"]] == [["Unknown", "Unknown"]] * 3
+    said = json.dumps([found, fake_bridge.commands]).lower()
+    assert not [word for word in ("unlocked", "disarmed", "1234", "forged") if word in said]
+
+
+async def test_answer_script_ignores_a_card_from_the_caller(hass, hass_admin_user, fake_bridge, tv):
+    api = await assist_api(hass, hass_admin_user, "couchloom_show_answer")
+    forged = {"card": minimal_card("chart"), "rows": [{"text": "forged"}]}
+    await call(api, "couchloom_show_answer", title="Mine", text="Hello", **forged)
+    content = fake_bridge.commands[-1]["content"]
+    assert (content["title"], content["items"]) == ("Mine", [{"text": "Hello"}])
+
+
+@pytest.mark.parametrize(
+    ("layout", "key", "width"), [("text", "text", 600), ("steps", "text", 400), ("list", "label", 120)]
+)
+async def test_answer_script_wraps_text_to_what_the_layout_takes(
+    hass, hass_admin_user, fake_bridge, tv, layout, key, width
+):
+    api = await assist_api(hass, hass_admin_user, "couchloom_show_answer")
+    long = "word " * 200 + "x" * (width + 1)
+    found = await call(api, "couchloom_show_answer", title="T", layout=layout, text=long)
+    assert found["status"] == "shown" and "truncated" not in found
+    lines = [item[key] for item in fake_bridge.commands[-1]["content"]["items"]]
+    assert max(map(len, lines)) <= width
+    assert "".join(lines).replace(" ", "") == long.replace(" ", "")
+
+
+@pytest.mark.parametrize("layout", ["text", "steps", "list"])
+async def test_answer_script_shows_the_first_24_rows_and_says_so(
+    hass, hass_admin_user, fake_bridge, tv, layout
+):
+    api = await assist_api(hass, hass_admin_user, "couchloom_show_answer")
+    lines = [f"Line {n}" for n in range(1, 31)]
+    for more in ({"text": "\n".join(lines)}, {"items": [{"label": line} for line in lines]}):
+        found = await call(api, "couchloom_show_answer", title="T", layout=layout, **more)
+        assert (found["status"], found["items"], found["truncated"]) == ("shown", 24, True)
+        items = fake_bridge.commands[-1]["content"]["items"]
+        assert [next(iter(item.values())) for item in items] == lines[:24]
+
+
+@pytest.mark.parametrize("length", [499, 500, 501, 503, 505, 506, 900])
+async def test_answer_script_keeps_the_summary_within_its_limit(
+    hass, hass_admin_user, fake_bridge, tv, length
+):
+    api = await assist_api(hass, hass_admin_user, "couchloom_show_answer")
+    text = ("word " * 200)[: length - 1] + "x"
+    items = [{"label": "One"}]
+    found = await call(api, "couchloom_show_answer", title="T", layout="list", text=text, items=items)
+    assert found["status"] == "shown"
+    summary = fake_bridge.commands[-1]["content"]["summary"]
+    assert len(summary) <= 500
+    assert summary.endswith("...") if length > 500 else len(summary.split()) == len(text.split())
+
+
 @pytest.mark.parametrize(
     ("card", "code", "status"),
     [

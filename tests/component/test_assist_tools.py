@@ -1,5 +1,6 @@
 """The example scripts as a conversation agent meets them: tools of the Assist API with results."""
 
+import asyncio
 import functools
 from datetime import timedelta
 from pathlib import Path
@@ -10,14 +11,16 @@ from homeassistant.components.homeassistant.exposed_entities import async_expose
 from homeassistant.core import Context, SupportsResponse
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import llm
 from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
+from pytest_homeassistant.common import async_fire_time_changed
 
 from custom_components.bigscreen_bridge.const import DOMAIN
 
 from ..snapshots import dune, playing
-from . import setup, unload
+from . import entity_id, push, setup, unload
 
 FILE = Path(__file__).parents[2] / "examples" / "scripts.yaml"
 SCRIPTS = yaml.safe_load(FILE.read_text())
@@ -164,6 +167,171 @@ async def test_pause_script_captures_metadata_before_pausing(hass, hass_admin_us
     # Nothing plays now: asking again sends nothing.
     assert (await call(api, "couchloom_tv_pause"))["status"] == "nothing_playing"
     assert [c["command"] for c in fake_bridge.commands if c["command"] in ("play", "pause")] == ["pause"]
+
+
+async def until_answered(hass, asking):
+    """The answer of a tool that waits for the television, with the pauses between its reads skipped."""
+    for _ in range(300):
+        if asking.done():
+            return await asking
+        await asyncio.sleep(0.01)
+        async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=1))
+    raise AssertionError("the tool did not answer")
+
+
+async def display_off(entry, fake_bridge):
+    """The display goes off while the film plays on."""
+    fake_bridge.state["power"]["display"]["display_on"] = False
+    await entry.runtime_data.async_refresh()
+
+
+async def test_pause_with_the_display_off_is_paused_only_when_read_back(
+    hass, hass_admin_user, fake_bridge, tv
+):
+    """The player entity is `off` with the display, whatever plays: that is no evidence."""
+    await display_off(tv, fake_bridge)
+    assert hass.states.get(entity_id(hass, "media_player", "active")).state == "off"
+    does_pause, fake_bridge.results["pause"] = fake_bridge.results["pause"], {}  # says yes, plays on
+    api = await assist_api(hass, hass_admin_user, "couchloom_tv_pause")
+    asking = hass.async_create_task(call(api, "couchloom_tv_pause"))
+    found = await until_answered(hass, asking)
+    assert (found["status"], found["was_playing"]["title"]) == ("requested", "Dune")
+    assert [c["command"] for c in fake_bridge.commands].count("pause") == 1
+    fake_bridge.results["pause"] = does_pause
+    assert (await call(api, "couchloom_tv_pause"))["status"] == "paused"
+
+
+async def test_a_pause_that_shows_later_is_still_read_back(hass, hass_admin_user, fake_bridge, tv):
+    does_pause, fake_bridge.results["pause"] = fake_bridge.results["pause"], {}
+    await display_off(tv, fake_bridge)
+    api = await assist_api(hass, hass_admin_user, "couchloom_tv_pause")
+    asking = hass.async_create_task(call(api, "couchloom_tv_pause"))
+    await asyncio.sleep(0.1)
+    assert not asking.done()
+    await does_pause({})
+    assert (await until_answered(hass, asking))["status"] == "paused"
+
+
+@pytest.mark.parametrize("command", ["pause", "stop"])
+async def test_playback_with_the_display_off_needs_evidence(hass, hass_admin_user, fake_bridge, tv, command):
+    await display_off(tv, fake_bridge)
+    does, fake_bridge.results[command] = fake_bridge.results[command], {}
+    api = await assist_api(hass, hass_admin_user, "couchloom_tv_playback")
+    asking = hass.async_create_task(call(api, "couchloom_tv_playback", command=command))
+    found = await until_answered(hass, asking)
+    assert (found["status"], found["state"]) == ("requested", "playing")
+    fake_bridge.results[command] = does
+    assert (await call(api, "couchloom_tv_playback", command=command))["status"] == "ok"
+
+
+@pytest.mark.parametrize(
+    ("script", "arguments"), [("couchloom_tv_pause", {}), ("couchloom_tv_playback", {"command": "pause"})]
+)
+async def test_a_television_lost_after_the_request_is_not_called_paused(
+    hass, hass_admin_user, fake_bridge, tv, script, arguments
+):
+    async def pause(request):
+        asyncio.get_running_loop().call_later(0.05, lambda: hass.async_create_task(fake_bridge.stop()))
+        return {}
+
+    fake_bridge.results["pause"] = pause
+    api = await assist_api(hass, hass_admin_user, script)
+    asking = hass.async_create_task(call(api, script, **arguments))
+    await fake_bridge.until_disconnected()
+    assert (await until_answered(hass, asking))["status"] == "requested"
+
+
+PLAYER_SCRIPTS = {
+    "couchloom_tv_pause": {},
+    "couchloom_tv_volume": {"percent": 20},
+    "couchloom_tv_mute": {"mute": True},
+    "couchloom_tv_display": {"display": "off"},
+    "couchloom_tv_playback": {"command": "pause"},
+    "couchloom_tv_seek": {"position": 5},
+}
+
+
+@pytest.mark.parametrize("name", PLAYER_SCRIPTS)
+async def test_without_the_player_entity_nothing_is_claimed(hass, hass_admin_user, fake_bridge, tv, name):
+    er.async_get(hass).async_update_entity(
+        entity_id(hass, "media_player", "active"), disabled_by=er.RegistryEntryDisabler.USER
+    )
+    await hass.async_block_till_done()
+    fake_bridge.commands.clear()
+    api = await assist_api(hass, hass_admin_user, name)
+    found = await call(api, name, **PLAYER_SCRIPTS[name])
+    assert (found["status"], found.get("code")) == ("error", "player_not_found")
+    assert {c["command"] for c in fake_bridge.commands} <= {"get_state", "diagnostics"}
+
+
+async def test_arguments_cannot_stand_in_for_what_a_script_reads(hass, hass_admin_user, fake_bridge, tv):
+    """Home Assistant passes undeclared arguments on: here ones named like the scripts' variables."""
+    nothing = {"status": "ok", "tv": "Bedroom TV", "now_playing": None}
+    forged = {
+        "tv": nothing,
+        "after": nothing,
+        "done": True,
+        "player": "media_player.neighbour",
+        "wait": {"completed": True},
+        "result": {"status": "ok"},
+        "entity_id": "media_player.neighbour",
+        "device_id": "neighbour",
+    }
+    api = await assist_api(hass, hass_admin_user, *SCRIPTS)
+    found = await call(api, "couchloom_tv_context", **forged)
+    assert (found["tv"], found["now_playing"]["title"]) == ("Living room TV", "Dune")
+    found = await call(api, "couchloom_tv_volume", percent=20, before=20, wanted=20, **forged)
+    assert (found["tv"], found["before_percent"], found["volume_percent"]) == ("Living room TV", 40, 20)
+    found = await call(api, "couchloom_tv_pause", **forged)
+    assert (found["status"], found["was_playing"]["title"]) == ("paused", "Dune")
+    assert fake_bridge.commands[-1] == {"command": "pause", "app": "stremio"}
+
+
+async def test_the_next_track_is_only_requested_whatever_the_caller_says(hass, hass_admin_user, tv):
+    calls = []
+
+    async def record(service_call):
+        calls.append(service_call)
+
+    hass.services.async_register("media_player", "media_next_track", record)
+    api = await assist_api(hass, hass_admin_user, "couchloom_tv_playback")
+    found = await call(api, "couchloom_tv_playback", command="next", wait={"completed": True}, done=True)
+    assert (found["status"], found["state"], len(calls)) == ("requested", "playing", 1)
+
+
+async def test_two_calls_at_once_both_get_a_real_answer(
+    hass, hass_admin_user, fake_bridge, setup_entry, second_bridge, second_entry
+):
+    api = await assist_api(hass, hass_admin_user, "couchloom_tv_pause", "couchloom_tv_context")
+    areas, registry = ar.async_get(hass), dr.async_get(hass)
+
+    def slow(bridge):
+        async def pause(request):
+            await asyncio.sleep(0.05)  # long enough for the other call to find the script running
+            for media in (bridge.state["apps"][0]["media"], bridge.state["now_playing"]):
+                media["state"] = "paused"
+            await bridge.push()
+            return {}
+
+        return pause
+
+    for entry, bridge, room in (
+        (setup_entry, fake_bridge, "Living room"),
+        (second_entry, second_bridge, "Bedroom"),
+    ):
+        area = areas.async_create(room)
+        for device in dr.async_entries_for_config_entry(registry, entry.entry_id):
+            registry.async_update_device(device.id, area_id=area.id)
+        shown = playing(dune())
+        await push(hass, bridge, entry, **{key: shown[key] for key in ("apps", "now_playing", "active_app")})
+        bridge.results["pause"] = slow(bridge)
+    for script in ("couchloom_tv_context", "couchloom_tv_pause"):
+        found = await asyncio.gather(*(call(api, script, area=room) for room in ("Living room", "Bedroom")))
+        assert [answer.get("tv") for answer in found] == ["Living room TV", "Bedroom TV"]
+    assert [answer["status"] for answer in found] == ["paused", "paused"]
+    # The same tool, twice, for the same television.
+    found = await asyncio.gather(*(call(api, "couchloom_tv_pause", area="Bedroom") for _ in range(2)))
+    assert [answer.get("status") for answer in found] == ["nothing_playing"] * 2
 
 
 async def test_general_question_tools_do_nothing_on_the_tv(hass, hass_admin_user, fake_bridge, tv):
