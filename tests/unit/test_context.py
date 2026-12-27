@@ -206,7 +206,8 @@ def test_clean_keeps_the_limit_it_is_given():
 
 
 @pytest.mark.parametrize(
-    "hidden", ["\u200b", "\u202e", "\u2066", "\ufeff", "\xad", "\U000e0041", "\U000e007f"]
+    "hidden",
+    ["\u200b", "\u202e", "\u2066", "\ufeff", "\xad", "\U000e0041", "\U000e007f", "\U000e0100", "\U000e01ef"],
 )
 def test_invisible_characters_are_dropped(hidden):
     assert clean(f"Sto{hidden}rm{hidden}") == "Storm"

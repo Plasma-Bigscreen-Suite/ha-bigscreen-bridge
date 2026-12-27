@@ -344,11 +344,28 @@ def test_an_alert_that_has_ended_is_not_active():
     assert (answer["status"], answer["items"], card["state"]) == ("ok", [], "empty")
 
 
-@pytest.mark.parametrize(("kind", "domain"), [("news", "event"), ("radar", "image")])
-def test_a_time_in_the_future_becomes_stale_all_the_same(kind, domain):
+@pytest.mark.parametrize("state", ["on", "1"])
+def test_a_single_alert_that_has_ended_is_not_active(state):
+    def items(**ends):
+        return read("alerts", entity("binary_sensor.a", state, {**LIVE_ALERT, **ends}))[0]["items"]
+
+    assert items(ends="2026-12-25T10:00:00Z") == items(end="2026-12-25T10:00:00Z") == []
+    assert len(items(ends="2026-12-26T18:00:00Z")) == len(items(expires="2026-12-25T10:00:00Z")) == 1
+
+
+def test_a_picture_from_the_future_is_unreadable():
+    """Home Assistant writes an image's state every five minutes, so its last report never gets old."""
+    for ahead, code in ((5, None), (5.1, "source_unreadable"), (10**6, "source_unreadable")):
+        state = entity("image.a", (NOW + timedelta(minutes=ahead)).isoformat(), {})
+        answer, _ = read("radar", state)
+        assert answer["code"] == code
+        assert answer["as_of"] == (None if code else NOW.isoformat())
+
+
+def test_a_headline_from_the_future_becomes_stale_all_the_same():
     def at(age):
-        state = entity(f"{domain}.a", "2029-01-01T00:00:00+00:00", {"title": "x"}, age=age)
-        return read(kind, state)[0]
+        state = entity("event.a", "2029-01-01T00:00:00+00:00", {"title": "x"}, age=age)
+        return read("news", state)[0]
 
     assert at(5)["as_of"] == (NOW - timedelta(minutes=5)).isoformat()
     assert at(24 * 60 + 1)["code"] == "stale"

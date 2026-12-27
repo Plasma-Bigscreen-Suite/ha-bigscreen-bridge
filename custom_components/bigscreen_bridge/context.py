@@ -18,11 +18,17 @@ EPISODE = re.compile(r"S(\d{1,4})E(\d{1,4})")
 
 
 def visible(value):
-    """`value` without the characters nobody sees, such as text direction and Unicode tags.
+    """`value` without the characters nobody sees, such as text direction, Unicode tags and
+    the supplementary variation selectors.
 
-    They can hide words that only a machine reads. The two joiners are parts of emoji and scripts.
+    They can hide words that only a machine reads. The two joiners and the other variation
+    selectors are parts of emoji and scripts.
     """
-    return "".join(c for c in value if c in "\u200c\u200d" or unicodedata.category(c) != "Cf")
+    return "".join(
+        c
+        for c in value
+        if c in "\u200c\u200d" or (unicodedata.category(c) != "Cf" and not "\U000e0100" <= c <= "\U000e01ef")
+    )
 
 
 def clean(value, limit=200):

@@ -37,6 +37,7 @@ MAX_AGE = {
 ROWS = 24  # the most a card takes
 SHOWN = 30  # seconds a live card stays
 UPDATED = ("last_update", "last_updated")  # attributes with the data's own time
+AHEAD = timedelta(minutes=5)  # how far a picture's time may be ahead of this clock
 YEARS = range(2000, 2100)  # another year is how services write that there is no date
 DATE = re.compile(r"\d{4}-\d\d")  # how a written-out date starts
 LONGEST = 7 * 24 * 60  # minutes: a longer travel time is a mistake
@@ -112,7 +113,8 @@ def _source(hass, kind, entity_id, now):
     at = state.last_reported
     if state.domain in ("event", "image"):  # their state is the time of the headline or picture
         own = _time(state.state)
-        if own is None:
+        # Home Assistant writes an image's state every five minutes: its last report never gets old.
+        if own is None or (state.domain == "image" and own - now > AHEAD):
             raise Unusable("source_unreadable")
     else:
         own = next((time for name in UPDATED if (time := _time(attributes.get(name)))), at)
@@ -156,6 +158,8 @@ def _alerts(source, words, now):
         return [_alert(row, _name(source.state), words, now) for row in rows if not _ended(row, now)]
     count = number({"state": source.state.state}, ("state",))
     if source.state.state == "on" or (count is not None and count > 0):
+        if _ended(source.attributes, now):
+            return []
         return [_alert(source.attributes, _name(source.state), words, now)]
     if source.state.state == "off" or count == 0:
         return []

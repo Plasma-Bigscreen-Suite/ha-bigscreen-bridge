@@ -63,6 +63,7 @@ measured today.
 | `error`, `tv_required` | the room does not name exactly one television |
 | `error`, `player_not_found` | the television's main media player is disabled in Home Assistant, or another television has the same name, so its player cannot be told apart; nothing was sent |
 | `error`, `invalid_display` | the display can only be turned `on` or `off`; nothing was sent |
+| `error`, `camera_not_found` | the camera in the script's list does not exist in Home Assistant; nothing was sent |
 | `error`, `invalid_change` | the volume can only be changed `up` or `down`; nothing was sent |
 | `error` or `search_opened`, `lookup_timeout` | the lookup took longer than 45 seconds and was given up |
 | `error`, `play_timeout` | the result could not be checked within 45 seconds; nothing was played, and its reference is used up |
@@ -144,12 +145,13 @@ is `unavailable`, `not_configured`, with the name of the option in `configure`, 
 Every card says when its sources were updated, and `as_of` is the time of the newest one. The time is the
 one the entity gives for its data, if it does; else, for a headline, when its entry appeared; for an image,
 when the picture was last updated; and for everything else, when the entity last reported to Home Assistant.
-A time in the future counts as the entity's last report.
+A time in the future counts as the entity's last report; an image more than five minutes ahead is refused as
+`source_unreadable`.
 
 The radar cannot be a camera. A camera does not say when its picture was made, and Home Assistant renews its
 state every few minutes even when the picture is frozen, so an old picture would be shown as a new one.
 
-An alert in a list whose end is past is left out. An impossible date, distance or score is left out too.
+An alert whose end is past is left out. An impossible date, distance or score is left out too.
 
 | Answer | Meaning |
 | --- | --- |
@@ -168,8 +170,8 @@ camera. Links, page bodies, origins and destinations are never passed on, but th
 sensor is shown, so choose one that may be read from the sofa. A distance has no unit, since the sensors do
 not say which it is.
 
-These mappings were written from the source of the integrations named above and tested with made-up values,
-not with a real feed, team or alert.
+These mappings were written from the source of the integrations named above, for TeamTracker from its README,
+and tested with made-up values, not with a real feed, team or alert.
 
 ## References and who asked
 
