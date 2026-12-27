@@ -1,0 +1,396 @@
+# Scripts that give Home Assistant's conversation agent its tools for the television.
+#
+# Copy the ones you want into scripts.yaml (or your `script:` section) and expose them to Assist:
+# Settings -> Voice assistants -> Expose. docs/couchloom.md has the steps and the reasons.
+#
+# Each script reads its television first, so with several televisions and no room the answer names
+# them (`tv_required`) and the agent can ask. Each ends by handing its `result` to the agent. The
+# descriptions are what the agent reads to choose a tool; the names are part of the agent's prompt.
+
+couchloom_tv_context:
+  alias: Couchloom TV context
+  description: >-
+    Reads what the TV is showing and playing right now, and who holds its sound. Changes nothing.
+    Use it before answering a question about what is on, and before pausing when the answer
+    depends on what was playing.
+  fields:
+    area:
+      name: Room
+      description: Room of the TV. Leave out when there is one TV.
+      selector:
+        area: {}
+  sequence:
+    - action: bigscreen_bridge.get_context
+      data: "{{ {'area_id': area} if area is defined else {} }}"
+      response_variable: result
+    - stop: ""
+      response_variable: result
+
+couchloom_tv_pause:
+  alias: Couchloom TV pause
+  description: >-
+    Pauses what the TV plays and returns what was playing (title, IMDb id, episode, artist or
+    channel). Use it to pause, and when a question about what is on comes with the request to
+    pause. It never resumes.
+  fields:
+    area:
+      name: Room
+      description: Room of the TV. Leave out when there is one TV.
+      selector:
+        area: {}
+  sequence:
+    - action: bigscreen_bridge.get_context
+      data: "{{ {'area_id': area} if area is defined else {} }}"
+      response_variable: tv
+    - if: "{{ tv.status != 'ok' }}"
+      then:
+        - stop: ""
+          response_variable: tv
+    - if: "{{ not tv.now_playing or tv.now_playing.state not in ('playing', 'buffering') }}"
+      then:
+        - variables:
+            result: "{{ {'status': 'nothing_playing', 'tv': tv.tv, 'was_playing': tv.now_playing} }}"
+        - stop: ""
+          response_variable: result
+    - variables:
+        player: >-
+          {% set ns = namespace(found='media_player.none') %}
+          {% for id in integration_entities(tv.tv)
+             if id in integration_entities('bigscreen_bridge')
+             and id.startswith('media_player.') and state_attr(id, 'source_list') is not none %}
+          {% set ns.found = id %}
+          {% endfor %}
+          {{ ns.found }}
+    - action: media_player.media_pause
+      target:
+        entity_id: "{{ player }}"
+    - wait_template: "{{ not is_state(player, 'playing') and not is_state(player, 'buffering') }}"
+      timeout: 5
+    - variables:
+        result: >-
+          {{ {'status': 'paused' if wait.completed else 'requested', 'tv': tv.tv,
+              'was_playing': tv.now_playing} }}
+    - stop: ""
+      response_variable: result
+
+couchloom_tv_launch:
+  alias: Couchloom TV launch
+  description: >-
+    Opens or brings to the front one of the TV's applications: Couchside (music), Stremio (films
+    and series), Flimmer (live channels) or VacuumTube (YouTube). It does not play anything.
+  fields:
+    application:
+      name: Application
+      description: The application to open.
+      required: true
+      selector:
+        select:
+          options: [couchside, stremio, flimmer, vacuumtube]
+    area:
+      name: Room
+      description: Room of the TV. Leave out when there is one TV.
+      selector:
+        area: {}
+  sequence:
+    - action: bigscreen_bridge.get_context
+      data: "{{ {'area_id': area} if area is defined else {} }}"
+      response_variable: tv
+    - if: "{{ tv.status != 'ok' }}"
+      then:
+        - stop: ""
+          response_variable: tv
+    - action: bigscreen_bridge.launch_application
+      data: >-
+        {{ dict({'application': application}, **({'area_id': area} if area is defined else {})) }}
+      response_variable: result
+    - stop: ""
+      response_variable: result
+
+couchloom_tv_volume:
+  alias: Couchloom TV volume
+  description: >-
+    Reads or sets the TV's volume in percent and returns the volume read back. Give percent for an
+    exact volume, or change for a step of five points up or down. Give neither to only read it.
+  fields:
+    percent:
+      name: Percent
+      description: The volume to set, 0 to 100.
+      selector:
+        number:
+          min: 0
+          max: 100
+          unit_of_measurement: "%"
+    change:
+      name: Change
+      description: One step of five points louder (up) or quieter (down).
+      selector:
+        select:
+          options: [up, down]
+    area:
+      name: Room
+      description: Room of the TV. Leave out when there is one TV.
+      selector:
+        area: {}
+  sequence:
+    - action: bigscreen_bridge.get_context
+      data: "{{ {'area_id': area} if area is defined else {} }}"
+      response_variable: tv
+    - if: "{{ tv.status != 'ok' }}"
+      then:
+        - stop: ""
+          response_variable: tv
+    - variables:
+        player: >-
+          {% set ns = namespace(found='media_player.none') %}
+          {% for id in integration_entities(tv.tv)
+             if id in integration_entities('bigscreen_bridge')
+             and id.startswith('media_player.') and state_attr(id, 'source_list') is not none %}
+          {% set ns.found = id %}
+          {% endfor %}
+          {{ ns.found }}
+    - variables:
+        before: "{{ (state_attr(player, 'volume_level') | float(-1) * 100) | round | int }}"
+    - if: "{{ before < 0 }}"
+      then:
+        - variables:
+            result: "{{ {'status': 'unavailable', 'code': 'no_volume', 'tv': tv.tv} }}"
+        - stop: ""
+          response_variable: result
+    - variables:
+        wanted: >-
+          {% if percent is defined %}{{ [0, [100, percent | round | int] | min] | max }}
+          {% elif change is defined %}{{ [0, [100, before + (5 if change == 'up' else -5)] | min] | max }}
+          {% else %}{{ before }}{% endif %}
+    - if: "{{ wanted != before }}"
+      then:
+        - action: media_player.volume_set
+          target:
+            entity_id: "{{ player }}"
+          data:
+            volume_level: "{{ wanted / 100 }}"
+        - wait_template: >-
+            {{ (state_attr(player, 'volume_level') | float(-1) * 100) | round | int == wanted }}
+          timeout: 5
+    - variables:
+        result: >-
+          {% set now = (state_attr(player, 'volume_level') | float(-1) * 100) | round | int %}
+          {{ {'status': 'ok' if now == wanted else 'requested', 'tv': tv.tv,
+              'before_percent': before, 'volume_percent': now if now >= 0 else none} }}
+    - stop: ""
+      response_variable: result
+
+couchloom_tv_mute:
+  alias: Couchloom TV mute
+  description: >-
+    Mutes the TV's sound or turns it back on, and returns whether it is muted now. It does not
+    pause playback and does not change the volume.
+  fields:
+    mute:
+      name: Mute
+      description: True to mute, false to hear the TV again.
+      required: true
+      selector:
+        boolean: {}
+    area:
+      name: Room
+      description: Room of the TV. Leave out when there is one TV.
+      selector:
+        area: {}
+  sequence:
+    - action: bigscreen_bridge.get_context
+      data: "{{ {'area_id': area} if area is defined else {} }}"
+      response_variable: tv
+    - if: "{{ tv.status != 'ok' }}"
+      then:
+        - stop: ""
+          response_variable: tv
+    - variables:
+        player: >-
+          {% set ns = namespace(found='media_player.none') %}
+          {% for id in integration_entities(tv.tv)
+             if id in integration_entities('bigscreen_bridge')
+             and id.startswith('media_player.') and state_attr(id, 'source_list') is not none %}
+          {% set ns.found = id %}
+          {% endfor %}
+          {{ ns.found }}
+    - action: media_player.volume_mute
+      target:
+        entity_id: "{{ player }}"
+      data:
+        is_volume_muted: "{{ mute }}"
+    - wait_template: "{{ is_state_attr(player, 'is_volume_muted', mute) }}"
+      timeout: 5
+    - variables:
+        result: >-
+          {{ {'status': 'ok' if wait.completed else 'requested', 'tv': tv.tv,
+              'muted': state_attr(player, 'is_volume_muted')} }}
+    - stop: ""
+      response_variable: result
+
+couchloom_tv_display:
+  alias: Couchloom TV display
+  description: >-
+    Turns the TV's screen on or off and returns whether it is on. Screen off is not power off: the
+    TV keeps running, and what plays may keep playing.
+  fields:
+    display:
+      name: Display
+      description: Turn the screen on or off.
+      required: true
+      selector:
+        select:
+          options: ["on", "off"]
+    area:
+      name: Room
+      description: Room of the TV. Leave out when there is one TV.
+      selector:
+        area: {}
+  sequence:
+    - action: bigscreen_bridge.get_context
+      data: "{{ {'area_id': area} if area is defined else {} }}"
+      response_variable: tv
+    - if: "{{ tv.status != 'ok' }}"
+      then:
+        - stop: ""
+          response_variable: tv
+    - variables:
+        player: >-
+          {% set ns = namespace(found='media_player.none') %}
+          {% for id in integration_entities(tv.tv)
+             if id in integration_entities('bigscreen_bridge')
+             and id.startswith('media_player.') and state_attr(id, 'source_list') is not none %}
+          {% set ns.found = id %}
+          {% endfor %}
+          {{ ns.found }}
+    - action: "media_player.turn_{{ 'on' if display in ('on', true) else 'off' }}"
+      target:
+        entity_id: "{{ player }}"
+    - wait_template: "{{ is_state(player, 'off') != (display in ('on', true)) }}"
+      timeout: 5
+    - variables:
+        result: >-
+          {{ {'status': 'ok' if wait.completed else 'requested', 'tv': tv.tv,
+              'display': 'off' if is_state(player, 'off') else 'on'} }}
+    - stop: ""
+      response_variable: result
+
+couchloom_tv_playback:
+  alias: Couchloom TV playback
+  description: >-
+    Resumes, pauses or stops what the TV plays, or goes to the next or previous track (music
+    only). Returns the state read back. To pause and know what was playing, use the pause tool.
+  fields:
+    command:
+      name: Command
+      description: What to do with what is playing.
+      required: true
+      selector:
+        select:
+          options: [play, pause, stop, next, previous]
+    area:
+      name: Room
+      description: Room of the TV. Leave out when there is one TV.
+      selector:
+        area: {}
+  sequence:
+    - action: bigscreen_bridge.get_context
+      data: "{{ {'area_id': area} if area is defined else {} }}"
+      response_variable: tv
+    - if: "{{ tv.status != 'ok' }}"
+      then:
+        - stop: ""
+          response_variable: tv
+    - variables:
+        player: >-
+          {% set ns = namespace(found='media_player.none') %}
+          {% for id in integration_entities(tv.tv)
+             if id in integration_entities('bigscreen_bridge')
+             and id.startswith('media_player.') and state_attr(id, 'source_list') is not none %}
+          {% set ns.found = id %}
+          {% endfor %}
+          {{ ns.found }}
+    - action: >-
+        media_player.{{ {'play': 'media_play', 'pause': 'media_pause', 'stop': 'media_stop',
+                         'next': 'media_next_track', 'previous': 'media_previous_track'}[command] }}
+      target:
+        entity_id: "{{ player }}"
+    - if: "{{ command in ('play', 'pause', 'stop') }}"
+      then:
+        - wait_template: >-
+            {{ states(player) in {'play': ['playing'], 'pause': ['paused'],
+                                  'stop': ['idle', 'off']}[command] }}
+          timeout: 5
+    - variables:
+        result: >-
+          {{ {'status': 'ok' if wait is defined and wait.completed else 'requested', 'tv': tv.tv,
+              'state': states(player)} }}
+    - stop: ""
+      response_variable: result
+
+couchloom_tv_seek:
+  alias: Couchloom TV seek
+  description: >-
+    Moves what the TV plays to a time. Give position for a time from the start, or offset to go
+    forward or back (negative) from now, both in seconds. Returns the position it asked for.
+  fields:
+    position:
+      name: Position
+      description: Seconds from the start.
+      selector:
+        number:
+          min: 0
+          max: 86400
+          unit_of_measurement: s
+    offset:
+      name: Offset
+      description: Seconds forward from now; negative goes back.
+      selector:
+        number:
+          min: -86400
+          max: 86400
+          unit_of_measurement: s
+    area:
+      name: Room
+      description: Room of the TV. Leave out when there is one TV.
+      selector:
+        area: {}
+  sequence:
+    - action: bigscreen_bridge.get_context
+      data: "{{ {'area_id': area} if area is defined else {} }}"
+      response_variable: tv
+    - if: "{{ tv.status != 'ok' }}"
+      then:
+        - stop: ""
+          response_variable: tv
+    - variables:
+        player: >-
+          {% set ns = namespace(found='media_player.none') %}
+          {% for id in integration_entities(tv.tv)
+             if id in integration_entities('bigscreen_bridge')
+             and id.startswith('media_player.') and state_attr(id, 'source_list') is not none %}
+          {% set ns.found = id %}
+          {% endfor %}
+          {{ ns.found }}
+    - variables:
+        wanted: >-
+          {% if position is defined %}{{ position }}
+          {% elif offset is defined and is_number(state_attr(player, 'media_position')) %}
+          {% set at = state_attr(player, 'media_position_updated_at') %}
+          {% set since = (now() - at).total_seconds() if at and is_state(player, 'playing') else 0 %}
+          {{ [0, state_attr(player, 'media_position') + since + offset] | max | round(1) }}
+          {% else %}-1{% endif %}
+    - if: "{{ wanted < 0 }}"
+      then:
+        - variables:
+            result: "{{ {'status': 'error', 'code': 'position_unknown', 'tv': tv.tv} }}"
+        - stop: ""
+          response_variable: result
+    - action: media_player.media_seek
+      target:
+        entity_id: "{{ player }}"
+      data:
+        seek_position: "{{ wanted }}"
+    - variables:
+        result: "{{ {'status': 'requested', 'tv': tv.tv, 'position': wanted} }}"
+    - stop: ""
+      response_variable: result

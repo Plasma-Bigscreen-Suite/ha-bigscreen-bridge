@@ -4,3 +4,8 @@
 #   uv pip compile --python-version 3.14.2 --python-platform x86_64-manylinux_2_28 --generate-hashes \
 #     --strip-extras -o requirements-test.txt requirements-test.in
 pytest-homeassistant==2026.12.2
+# What Home Assistant's conversation integration needs to call a tool of the Assist API; the
+# versions are those of its manifest in the Home Assistant release above.
+gazetteer-matcher==1.1.0
+hassil==3.13.1
+home-assistant-intents==2026.12.1
