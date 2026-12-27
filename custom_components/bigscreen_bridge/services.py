@@ -3,13 +3,15 @@
 Registered once, in `async_setup`. Each action targets one or more Bigscreen devices (by device,
 entity or area; with no target and exactly one television, that one), is validated here with
 the bounds of the shared contract, and becomes one bridge command per television. Camera entities
-are turned into signed sources first (`camera_sources.py`).
+are turned into signed sources first (`camera_sources.py`). Called for a response, an action
+answers for each television with the bridge's result or the code of its refusal.
 """
 
 from urllib.parse import urlsplit
 
 import aiohttp
 import voluptuous as vol
+from homeassistant.core import SupportsResponse
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
@@ -307,7 +309,11 @@ def failure(exc, origin=None):
     """The translated error for a refused command; `origin` is the one sent, if the TV does not say."""
     code = getattr(exc, "code", None) or "unavailable"
     if code == "unsupported":
-        return HomeAssistantError(translation_domain=DOMAIN, translation_key="component_unavailable")
+        return HomeAssistantError(
+            translation_domain=DOMAIN,
+            translation_key="component_unavailable",
+            translation_placeholders={"code": code},
+        )
     origin = getattr(exc, "origin", None) or origin
     if code == "untrusted" and origin:
         return HomeAssistantError(
@@ -364,27 +370,45 @@ def by_key(coordinator, command, arguments):
 
 
 async def send(hass, coordinator, command, arguments):
-    """One bridge command to one television, with camera sources filled in and errors translated."""
+    """One bridge command to one television, with camera sources filled in and errors translated.
+
+    Returns the bridge's result; {} when there was nothing to do.
+    """
     arguments = by_key(coordinator, command, arguments)
     if arguments is None:
-        return
+        return {}
     filled, cameras = await fill_sources(hass, coordinator.entry, command, arguments)
     try:
-        await coordinator.client.command(command, **filled)
+        result = await coordinator.client.command(command, **filled)
     except (BridgeClientError, aiohttp.ClientError, TimeoutError) as exc:
         if command == "glance_dismiss" and "key" in filled and getattr(exc, "code", None) == "not_found":
-            return  # dismissed already: by the person, by its timeout, or never shown
+            return {}  # dismissed already: by the person, by its timeout, or never shown
         raise failure(exc, first_origin(filled)) from exc
     # Signed URLs for these may be renewed when the television asks (glance_request).
     coordinator.sent_cameras |= cameras
+    return result
+
+
+def error_code(exc):
+    """The machine-readable code of an error that `send` raised."""
+    return (exc.translation_placeholders or {}).get("code") or exc.translation_key
 
 
 def _handler(hass, command, build):
     async def handle(call):
         data = dict(call.data)
         arguments = build(data)
+        rows = []
         for coordinator in coordinators(hass, data):
-            await send(hass, coordinator, command, arguments)
+            row = {"tv": coordinator.entry.title}
+            try:
+                result = await send(hass, coordinator, command, arguments)
+                rows.append({**row, "ok": True, "result": result})
+            except HomeAssistantError as exc:
+                if not call.return_response:
+                    raise
+                rows.append({**row, "ok": False, "error": {"code": error_code(exc)}})
+        return {"televisions": rows} if call.return_response else None
 
     return handle
 
@@ -393,4 +417,10 @@ def async_register(hass):
     """Register every action once."""
     for action, (command, schema, build) in ACTIONS.items():
         if not hass.services.has_service(DOMAIN, action):
-            hass.services.async_register(DOMAIN, action, _handler(hass, command, build), schema=schema)
+            hass.services.async_register(
+                DOMAIN,
+                action,
+                _handler(hass, command, build),
+                schema=schema,
+                supports_response=SupportsResponse.OPTIONAL,
+            )

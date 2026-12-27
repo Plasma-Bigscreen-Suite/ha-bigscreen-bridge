@@ -2,7 +2,14 @@ import asyncio
 
 import pytest
 from aiohttp import ClientWebSocketResponse
+from homeassistant.config_entries import ConfigEntryState
 from homeassistant.setup import async_setup_component
+from pytest_homeassistant.common import MockConfigEntry
+
+from custom_components.bigscreen_bridge.const import DOMAIN
+
+from ..fake_bridge import TOKEN, FakeBridge
+from ..snapshots import SECOND_DEVICE_ID, snapshot
 
 
 @pytest.fixture(autouse=True)
@@ -36,3 +43,31 @@ async def repairs(hass, hass_client):
     """The Repairs page: what the owner opens to see and fix an issue."""
     assert await async_setup_component(hass, "repairs", {})
     return await hass_client()
+
+
+@pytest.fixture
+async def second_bridge(socket_enabled):
+    """The stand-in bridge of a second television."""
+    bridge = FakeBridge()
+    bridge.state = snapshot(device_id=SECOND_DEVICE_ID, name="Bedroom TV")
+    await bridge.start()
+    yield bridge
+    await bridge.stop()
+
+
+@pytest.fixture
+async def second_entry(hass, setup_entry, second_bridge):
+    """A second television, set up next to the first."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        unique_id=SECOND_DEVICE_ID,
+        title="Bedroom TV",
+        data={"url": second_bridge.url, "token": TOKEN},
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    yield entry
+    if entry.state is ConfigEntryState.LOADED:
+        await hass.config_entries.async_unload(entry.entry_id)
+        await hass.async_block_till_done()
