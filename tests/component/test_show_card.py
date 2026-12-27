@@ -366,6 +366,23 @@ async def test_answer_script_wraps_text_to_what_the_layout_takes(
     assert "".join(lines).replace(" ", "") == long.replace(" ", "")
 
 
+@pytest.mark.parametrize(
+    ("layout", "key", "width"), [("text", "text", 600), ("steps", "text", 400), ("list", "label", 120)]
+)
+async def test_answer_script_cuts_long_items_and_titles(
+    hass, hass_admin_user, fake_bridge, tv, layout, key, width
+):
+    api = await assist_api(hass, hass_admin_user, "couchloom_show_answer")
+    items = [{"label": "x" * width, "detail": "y" * 160}, {"label": "x" * 700, "detail": "y" * 161}]
+    found = await call(api, "couchloom_show_answer", title="T" * 201, layout=layout, items=items)
+    assert found["status"] == "shown"
+    content = fake_bridge.commands[-1]["content"]
+    assert content["title"] == "T" * 197 + "..."
+    assert [item[key] for item in content["items"]] == ["x" * width, "x" * (width - 3) + "..."]
+    details = [None, None] if layout == "text" else ["y" * 160, "y" * 157 + "..."]
+    assert [item.get("detail") for item in content["items"]] == details
+
+
 @pytest.mark.parametrize("layout", ["text", "steps", "list"])
 async def test_answer_script_shows_the_first_24_rows_and_says_so(
     hass, hass_admin_user, fake_bridge, tv, layout

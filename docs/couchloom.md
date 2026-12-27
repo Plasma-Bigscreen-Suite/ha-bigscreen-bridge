@@ -32,7 +32,9 @@ limits a script of your own.
 
 Every script says what happens when the agent calls it twice at once: `mode: queued` runs the calls one
 after the other, and the context script, which only reads, runs them side by side. With Home Assistant's
-default, `single`, the second call would do nothing and answer nothing.
+default, `single`, the second call would do nothing and answer nothing. Home Assistant lets at most ten
+calls of one script run or wait (`max`). A call beyond that gets an empty answer, `{}`: it was not carried
+out.
 
 ## Several televisions
 
@@ -48,12 +50,24 @@ measured today.
 
 | Answer | Meaning |
 | --- | --- |
-| `ok`, `paused` | read back after the request; `paused` from what the television says it plays, also with the display off |
+| `ok`, `paused` | read back after the request. `paused` comes from what the television says it plays, also with the display off; `display` from its Display sensor |
 | `requested` | sent, but not confirmed within a few seconds; do not send it again |
 | `unavailable`, `tv_offline` | Home Assistant has no connection to the television |
 | `error`, `tv_required` | the room does not name exactly one television |
-| `error`, `player_not_found` | the television's main media player is disabled in Home Assistant; nothing was sent |
+| `error`, `player_not_found` | the television's main media player is disabled in Home Assistant, or another television has the same name, so its player cannot be told apart; nothing was sent |
+| `error`, `invalid_display` | the display can only be turned `on` or `off`; nothing was sent |
 | `error` or `search_opened`, `lookup_timeout` | the lookup took longer than 45 seconds and was given up |
+| `error`, `play_timeout` | the result could not be checked within 45 seconds; nothing was played, and its reference is used up |
+| `requested`, `unconfirmed` | sent, but the television did not answer, at most 45 seconds after the call; it may play |
+| `{}` | the call was not carried out |
+
+`display` is `null` when the television does not report its display or its Display sensor is disabled.
+`now_playing` is `null` both when nothing plays and when the television says nothing it can be read from.
+The scripts take that for "not playing": after a pause they then answer `paused`.
+
+A lookup reads the first 200 entries of the Stremio library; a title further back is not found. In a larger
+library an episode is not looked up directly, since another series of that name could be further back: the
+answer is the series, to choose from.
 
 Cards (`show_card`) need a bridge and a Glance that offer them; otherwise the answer is `unavailable`
 with `glance_absent`, `cards_unsupported` or `layout_unsupported`, and nothing is sent. A card is

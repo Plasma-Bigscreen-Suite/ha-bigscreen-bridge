@@ -1,7 +1,10 @@
 """The example scripts as a conversation agent meets them: tools of the Assist API with results."""
 
 import asyncio
+import copy
 import functools
+import json
+import re
 from datetime import timedelta
 from pathlib import Path
 
@@ -19,8 +22,9 @@ from pytest_homeassistant.common import async_fire_time_changed
 
 from custom_components.bigscreen_bridge.const import DOMAIN
 
-from ..snapshots import dune, playing
+from ..snapshots import cards_state, dune, library, playing
 from . import entity_id, push, setup, unload
+from .test_camera_picker import cameras  # noqa: F401  (a fixture)
 
 FILE = Path(__file__).parents[2] / "examples" / "scripts.yaml"
 SCRIPTS = yaml.safe_load(FILE.read_text())
@@ -287,6 +291,64 @@ async def test_arguments_cannot_stand_in_for_what_a_script_reads(hass, hass_admi
     assert fake_bridge.commands[-1] == {"command": "pause", "app": "stremio"}
 
 
+# What each script is called with to do its work here.
+ARGUMENTS = {
+    **PLAYER_SCRIPTS,
+    "couchloom_tv_context": {},
+    "couchloom_tv_launch": {"application": "flimmer"},
+    "couchloom_show_answer": {"title": "Mine", "text": "Hello"},
+    "couchloom_now_playing_card": {},
+    "couchloom_audio_diagnostics": {},
+    "couchloom_climate_card": {},
+    "couchloom_show_camera": {"camera": "Garden"},
+    "couchloom_find_media": {"kind": "movie", "query": "Dune"},
+    "couchloom_play_result": {"ref": "x" * 22},
+    "couchloom_show_results": {"result_set": "x" * 22},
+}
+
+
+def set_by(value):
+    """The names a script gives to its own values."""
+    if isinstance(value, list):
+        return set().union(*map(set_by, value))
+    if not isinstance(value, dict):
+        return set()
+    own = set(value.get("variables", {}))
+    if "response_variable" in value:
+        own.add(value["response_variable"])
+    return own.union(*map(set_by, value.values()))
+
+
+@pytest.mark.parametrize("name", SCRIPTS)
+async def test_forged_arguments_change_nothing(
+    hass,
+    hass_admin_user,
+    fake_bridge,
+    cameras,  # noqa: F811
+    tv,
+    name,
+):
+    """Arguments named like the script's own values, and its undeclared ones, leave it as it was."""
+    cards_state(fake_bridge.state)
+    before = copy.deepcopy(fake_bridge.state)
+    fake_bridge.results["browse"] = library(("Dune", "tt1160419", "movie"))
+    api = await assist_api(hass, hass_admin_user, name)
+    seen = []
+    junk = {"status": "ok", "tv": "Bedroom TV", "completed": True, "Garden": "camera.neighbour"}
+    own = set_by(SCRIPTS[name]["sequence"]) | {"entity_id", "device_id", "target", "url", "wait"}
+    forged = {key: junk for key in own - set(SCRIPTS[name]["fields"])}
+    for more in ({}, forged):
+        fake_bridge.state = copy.deepcopy(before)
+        await tv.runtime_data.async_refresh()
+        fake_bridge.commands.clear()
+        found = await call(api, name, **ARGUMENTS[name], **more)
+        said = json.dumps([found, fake_bridge.commands], default=str)
+        assert "neighbour" not in said and "Bedroom" not in said
+        # What differs from one call to the next in any case: references, signed addresses, times.
+        seen.append(re.sub(r"[A-Za-z0-9_.-]{22,}|[0-9]+[.][0-9]+", "*", said))
+    assert seen[0] == seen[1]
+
+
 async def test_the_next_track_is_only_requested_whatever_the_caller_says(hass, hass_admin_user, tv):
     calls = []
 
@@ -476,6 +538,25 @@ async def test_a_display_value_without_quotes_still_works(hass, hass_admin_user,
             "script", "couchloom_tv_display", {"display": display}, blocking=True, return_response=True
         )
         assert (found["status"], found["display"]) == ("ok", name)
+
+
+@pytest.mark.parametrize("name", PLAYER_SCRIPTS)
+async def test_two_tvs_with_one_name_are_not_mixed_up(
+    hass, hass_admin_user, fake_bridge, setup_entry, second_bridge, second_entry, name
+):
+    """The room names one television, but its entities are found by a name that both have."""
+    area, registry = ar.async_get(hass).async_create("Bedroom"), dr.async_get(hass)
+    for device in dr.async_entries_for_config_entry(registry, second_entry.entry_id):
+        registry.async_update_device(device.id, area_id=area.id)
+    hass.config_entries.async_update_entry(second_entry, title=setup_entry.title)
+    shown = playing(dune())
+    keys = ("apps", "now_playing", "active_app")
+    await push(hass, second_bridge, second_entry, **{key: shown[key] for key in keys})
+    api = await assist_api(hass, hass_admin_user, name)
+    before = len(fake_bridge.commands), len(second_bridge.commands)
+    found = await call(api, name, area="Bedroom", **PLAYER_SCRIPTS[name])
+    assert (found["status"], found["code"]) == ("error", "player_not_found")
+    assert (len(fake_bridge.commands), len(second_bridge.commands)) == before
 
 
 @pytest.mark.parametrize(("command", "state"), [("pause", "paused"), ("play", "playing"), ("stop", "idle")])

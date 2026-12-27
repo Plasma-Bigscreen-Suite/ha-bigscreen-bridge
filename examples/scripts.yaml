@@ -13,7 +13,8 @@
 # Leave it there, and do the same in scripts of your own.
 #
 # An agent may call one tool several times at once. `mode: queued` lets the calls wait for each other;
-# the default, `single`, would answer the second one with nothing.
+# the default, `single`, would answer the second one with nothing. Home Assistant lets ten calls of one
+# script run or wait (`max`); the next one gets an empty answer, `{}`, and is not carried out.
 #
 # couchloom_show_answer needs Home Assistant 2025.7 or newer (the `fields` and `multiple` of its
 # object selector); the integration itself runs on older versions.
@@ -67,13 +68,13 @@ couchloom_tv_pause:
           response_variable: result
     - variables:
         player: >-
-          {% set ns = namespace(found='media_player.none') %}
+          {% set ns = namespace(found=[]) %}
           {% for id in integration_entities(tv.tv)
              if id in integration_entities('bigscreen_bridge')
              and id.startswith('media_player.') and state_attr(id, 'source_list') is not none %}
-          {% set ns.found = id %}
+          {% set ns.found = ns.found + [id] %}
           {% endfor %}
-          {{ ns.found }}
+          {{ ns.found[0] if ns.found | length == 1 else 'media_player.none' }}
     - if: "{{ player == 'media_player.none' }}"
       then:
         - variables:
@@ -176,13 +177,13 @@ couchloom_tv_volume:
           response_variable: tv
     - variables:
         player: >-
-          {% set ns = namespace(found='media_player.none') %}
+          {% set ns = namespace(found=[]) %}
           {% for id in integration_entities(tv.tv)
              if id in integration_entities('bigscreen_bridge')
              and id.startswith('media_player.') and state_attr(id, 'source_list') is not none %}
-          {% set ns.found = id %}
+          {% set ns.found = ns.found + [id] %}
           {% endfor %}
-          {{ ns.found }}
+          {{ ns.found[0] if ns.found | length == 1 else 'media_player.none' }}
     - if: "{{ player == 'media_player.none' }}"
       then:
         - variables:
@@ -248,13 +249,13 @@ couchloom_tv_mute:
           response_variable: tv
     - variables:
         player: >-
-          {% set ns = namespace(found='media_player.none') %}
+          {% set ns = namespace(found=[]) %}
           {% for id in integration_entities(tv.tv)
              if id in integration_entities('bigscreen_bridge')
              and id.startswith('media_player.') and state_attr(id, 'source_list') is not none %}
-          {% set ns.found = id %}
+          {% set ns.found = ns.found + [id] %}
           {% endfor %}
-          {{ ns.found }}
+          {{ ns.found[0] if ns.found | length == 1 else 'media_player.none' }}
     - if: "{{ player == 'media_player.none' }}"
       then:
         - variables:
@@ -315,13 +316,13 @@ couchloom_tv_display:
           response_variable: tv
     - variables:
         player: >-
-          {% set ns = namespace(found='media_player.none') %}
+          {% set ns = namespace(found=[]) %}
           {% for id in integration_entities(tv.tv)
              if id in integration_entities('bigscreen_bridge')
              and id.startswith('media_player.') and state_attr(id, 'source_list') is not none %}
-          {% set ns.found = id %}
+          {% set ns.found = ns.found + [id] %}
           {% endfor %}
-          {{ ns.found }}
+          {{ ns.found[0] if ns.found | length == 1 else 'media_player.none' }}
     - if: "{{ player == 'media_player.none' }}"
       then:
         - variables:
@@ -384,13 +385,13 @@ couchloom_tv_playback:
           response_variable: tv
     - variables:
         player: >-
-          {% set ns = namespace(found='media_player.none') %}
+          {% set ns = namespace(found=[]) %}
           {% for id in integration_entities(tv.tv)
              if id in integration_entities('bigscreen_bridge')
              and id.startswith('media_player.') and state_attr(id, 'source_list') is not none %}
-          {% set ns.found = id %}
+          {% set ns.found = ns.found + [id] %}
           {% endfor %}
-          {{ ns.found }}
+          {{ ns.found[0] if ns.found | length == 1 else 'media_player.none' }}
     - if: "{{ player == 'media_player.none' }}"
       then:
         - variables:
@@ -466,13 +467,13 @@ couchloom_tv_seek:
           response_variable: tv
     - variables:
         player: >-
-          {% set ns = namespace(found='media_player.none') %}
+          {% set ns = namespace(found=[]) %}
           {% for id in integration_entities(tv.tv)
              if id in integration_entities('bigscreen_bridge')
              and id.startswith('media_player.') and state_attr(id, 'source_list') is not none %}
-          {% set ns.found = id %}
+          {% set ns.found = ns.found + [id] %}
           {% endfor %}
-          {{ ns.found }}
+          {{ ns.found[0] if ns.found | length == 1 else 'media_player.none' }}
     - if: "{{ player == 'media_player.none' }}"
       then:
         - variables:
@@ -551,7 +552,7 @@ couchloom_show_answer:
       selector:
         area: {}
   sequence:
-    # Text is wrapped to what a row of the layout takes, and a card has 24 rows at most.
+    # Text is wrapped to what a row of the layout takes and an item is cut to it; 24 rows at most.
     - variables:
         rows: >-
           {% set layout = layout | default('text', true) %}
@@ -561,8 +562,10 @@ couchloom_show_answer:
           {% set ns = namespace(rows=[]) %}
           {% if items is defined and items %}
           {% for item in items %}
-          {% set detail = {'detail': item.detail} if layout != 'text' and item.detail else {} %}
-          {% set ns.rows = ns.rows + [dict({key: item.label | string}, **detail)] %}
+          {% set detail = {'detail': item.detail | string | truncate(160, false, '...', 0)}
+             if layout != 'text' and item.detail else {} %}
+          {% set ns.rows = ns.rows
+             + [dict({key: item.label | string | truncate(width, false, '...', 0)}, **detail)] %}
           {% endfor %}
           {% else %}
           {% for line in (words | wordwrap(width)).splitlines() if line | trim %}
@@ -575,7 +578,7 @@ couchloom_show_answer:
           {% set words = text | default('', true) %}
           {% set summary = {'summary': words.split() | join(' ') | truncate(500, false, '...', 0)}
              if items is defined and items and words | trim else {} %}
-          {{ dict({'layout': layout | default('text', true), 'title': title | string,
+          {{ dict({'layout': layout | default('text', true), 'title': title | string | truncate(200, false, '...', 0),
                    'items': rows[:24]}, **summary) }}
     - action: bigscreen_bridge.show_card
       data: "{{ dict({'card': card}, **({'area_id': area} if area is defined else {})) }}"
@@ -733,9 +736,10 @@ couchloom_find_media:
   alias: Couchloom find media
   mode: queued
   description: >-
-    Finds films, series and episodes in the Stremio library, or YouTube videos, and returns them in
-    order with a reference to play each. It plays nothing, but looking on YouTube opens the search
-    on the TV. An episode needs the series title, season and episode.
+    Finds films, series and episodes in the Stremio library, or YouTube videos, in order, each with a
+    reference to play it. It plays nothing; a YouTube lookup opens the search on the TV. An episode
+    needs series title, season and episode. One lookup at a time: a new one ends the last one's
+    references.
   # Home Assistant writes traces to disk, and these would hold references. docs/couchloom.md says
   # where else references go.
   trace:
