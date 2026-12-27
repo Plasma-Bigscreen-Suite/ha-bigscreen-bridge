@@ -43,7 +43,7 @@ CAMERAS_FIELD = EntitySelector(EntitySelectorConfig(domain="camera", multiple=Tr
 # The entities the live cards may read, by option; nothing else is ever read for them.
 LIVE_FIELDS = {
     "live_alerts": EntitySelector(EntitySelectorConfig(domain=["sensor", "binary_sensor"], multiple=True)),
-    "live_radar": EntitySelector(EntitySelectorConfig(domain=["camera", "image"])),
+    "live_radar": EntitySelector(EntitySelectorConfig(domain="image")),
     "live_news": EntitySelector(EntitySelectorConfig(domain="event", multiple=True)),
     "live_scores": EntitySelector(EntitySelectorConfig(domain="sensor", multiple=True)),
     "live_traffic": EntitySelector(EntitySelectorConfig(domain="sensor", multiple=True)),

@@ -489,9 +489,9 @@ async def _live_summary(hass, coordinator, call):
         request = {"content": content, "presentation": "passive", "duration": live.SHOWN, "key": "couchloom"}
         await send(hass, coordinator, "glance_show", request)
     except cards.Refused as exc:
-        return {**answer, "code": exc.code}
+        return {**answer, "show_code": exc.code}
     except HomeAssistantError as exc:
-        return {**answer, "code": error_code(exc)}
+        return {**answer, "show_code": error_code(exc)}
     return {**answer, "shown": True}
 
 

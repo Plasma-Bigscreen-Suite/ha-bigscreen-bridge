@@ -214,9 +214,9 @@ MUSIC_SEARCH = {
 }
 
 
-# Attributes of the entities behind the live cards. The names are those in the sources of the
-# integrations (feedreader, waze_travel_time and meteoalarm in Home Assistant, and the add-ons
-# nws_alerts and TeamTracker); every value is made up, none is from a real house.
+# Attributes of the entities behind the live cards. The names were read in the source of feedreader,
+# waze_travel_time and meteoalarm (Home Assistant) and of the add-on nws_alerts, and for TeamTracker in
+# its README. Every value is made up: no state of a running integration was seen.
 LIVE_FEED = {
     "title": "Bridge reopens",
     "link": "https://news.example/bridge",

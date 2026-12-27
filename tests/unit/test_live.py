@@ -202,7 +202,7 @@ def test_unavailable_entities_are_skipped():
 
 @pytest.mark.parametrize("kind", live.KINDS)
 def test_all_sources_offline(kind):
-    chosen = "camera.radar" if kind == "radar" else ["sensor.a", "sensor.b"]
+    chosen = "image.radar" if kind == "radar" else ["sensor.a", "sensor.b"]
     answer, card = read(kind, entity("sensor.a", "unavailable"), chosen=chosen)
     assert card is None
     assert answer == {
@@ -213,6 +213,8 @@ def test_all_sources_offline(kind):
         "items": [],
         "as_of": None,
         "shown": False,
+        "show_code": None,
+        "truncated": False,
     }
 
 
@@ -225,11 +227,136 @@ def test_untrusted_text_is_cut_and_cleaned():
     many = entity("sensor.a", "40", {"alerts": [{"event": f"Alert {n}"} for n in range(40)]})
     answer, card = read("alerts", many)
     assert len(answer["items"]) == len(card["items"]) == 24
+    assert answer["truncated"] is True and card["summary"].endswith(". There are more")
+
+
+def test_rows_are_dropped_until_the_card_fits():
+    rows = [{"event": "\U0001f327" * 120, "severity": "\U0001f327" * 40} for _ in range(24)]
+    answer, card = read("alerts", entity("sensor.a", "24", {"alerts": rows}))
+    assert 0 < len(answer["items"]) == len(card["items"]) < 24
+    assert (answer["status"], answer["truncated"]) == ("ok", True)
+    assert read("alerts", entity("sensor.a", "2", {"alerts": rows[:2]}))[0]["truncated"] is False
+
+
+@pytest.mark.parametrize("attributes", [{}, {"last_update": NOW.isoformat()}, {"entity_picture": "/x"}])
+def test_a_camera_is_no_radar_because_it_does_not_say_when_its_picture_was_made(attributes):
+    """Home Assistant writes a camera's state every five minutes, also when the picture is frozen."""
+    answer, card = read("radar", entity("camera.radar", "idle", attributes), chosen="camera.radar")
+    assert (answer["status"], answer["code"], card) == ("unavailable", "source_unreadable", None)
+
+
+NO_DATES = [
+    "0001-01-01T00:00:00Z",
+    "2026-13-45 10:00:00",
+    "9999-12-31T23:59:59-12:00",
+    "9999-12-31T23:59:59Z",
+    datetime(1, 1, 1),
+    datetime(9999, 12, 31, 23, tzinfo=UTC),
+]
+
+
+@pytest.mark.parametrize("zone", ["America/Chicago", "Pacific/Auckland", "UTC"])
+@pytest.mark.parametrize("date", NO_DATES)
+def test_a_date_that_is_none_costs_only_itself(date, zone):
+    dt_util.set_default_time_zone(dt_util.get_time_zone(zone))
+    alert = {"event": "Storm", "severity": "Severe", "ends": date}
+    for attributes in (alert, {"alerts": [alert]}):
+        answer, _ = read("alerts", entity("sensor.a", "1", attributes))
+        assert answer["items"] == [{"label": "Storm", "detail": "Severe"}]
+    team = {**LIVE_TEAM, "date": date, "last_update": date}
+    answer, _ = read("scores", entity("sensor.team", "POST", team))
+    assert answer["items"] == [{"label": "OWL 21 - 14 FOX", "detail": "Final"}]
+    assert answer["as_of"] == NOW.isoformat()
+    assert read("news", entity("event.a", str(date), {"title": "x"}))[0]["code"] == "source_unreadable"
+
+
+def test_an_end_that_is_no_date_gives_way_to_the_next():
+    alert = {"event": "Storm", "ends": "0001-01-01T00:00:00Z", "expires": "2026-12-26T18:00:00Z"}
+    answer, _ = read("alerts", entity("sensor.a", "1", {"alerts": [alert]}))
+    assert answer["items"][0]["detail"] == "until 18:00"
+
+
+@pytest.mark.parametrize(
+    ("state", "unit"),
+    [("1e308", "h"), ("1e300", "min"), ("-5", "min"), ("inf", "min"), ("20000", "min"), ("34", ["min"])],
+)
+def test_an_impossible_travel_time_is_unreadable_and_costs_only_itself(state, unit):
+    bad = entity("sensor.bad", state, {"unit_of_measurement": unit})
+    assert read("traffic", bad)[0]["code"] == "source_unreadable"
+    answer, card = read("traffic", bad, entity("sensor.commute", "34", LIVE_TRAVEL))
+    assert (answer["status"], answer["code"]) == ("ok", "partial")
+    assert card["items"][0]["value"] == "34"
+
+
+@pytest.mark.parametrize("distance", [10**400, 1e300, -1, "1" * 5000, True])
+def test_an_impossible_distance_is_left_out(distance):
+    answer, _ = read("traffic", entity("sensor.commute", "34", {**LIVE_TRAVEL, "distance": distance}))
+    assert answer["items"] == [{"label": "Commute", "detail": "34 min"}]
+
+
+@pytest.mark.parametrize("score", [10**400, 10**30, -(10**400), [1], True])
+def test_an_impossible_score_is_left_out(score):
+    answer, _ = read("scores", entity("sensor.team", "IN", {**LIVE_TEAM, "team_score": score}))
+    assert answer["items"][0]["label"] == "OWL - FOX"
+
+
+@pytest.mark.parametrize("name", [" ", "\x00", "\u200b"])
+def test_a_blank_name_is_the_entity_id(name):
+    named = {"friendly_name": name}
+    assert read("alerts", entity("binary_sensor.storm", "on", named))[0]["items"][0]["label"] == (
+        "binary_sensor.storm"
+    )
+    travel = {**LIVE_TRAVEL, **named}
+    assert read("traffic", entity("sensor.commute", "3", travel))[0]["items"][0]["label"] == "sensor.commute"
+
+
+def test_what_a_source_breaks_costs_only_that_source(monkeypatch):
+    """Whatever nobody thought of: an error in one source, or a row that no card can hold."""
+    good = entity("sensor.good", "IN", LIVE_TEAM)
+    bad = entity("sensor.bad", "IN", {**LIVE_TEAM, "team_abbr": "BAD"})
+    scores = live.ROWS_OF["scores"]
+    for broken in (ValueError, OverflowError, TypeError, None):
+
+        def rows(source, *rest, broken=broken):
+            if source.state.entity_id == "sensor.good":
+                return scores(source, *rest)
+            if broken:
+                raise broken
+            return [{"label": "x" * 121, "detail": None}]
+
+        monkeypatch.setitem(live.ROWS_OF, "scores", rows)
+        answer, _ = read("scores", bad, good)
+        assert (answer["code"], len(answer["items"])) == ("partial", 1)
+        assert read("scores", bad)[0]["code"] == "source_unreadable"
+
+
+def test_an_alert_that_has_ended_is_not_active():
+    past, future = "2026-12-25T10:00:00Z", "2026-12-26T18:00:00Z"
+    rows = [
+        {"event": "Over", "ends": past, "expires": future},
+        {"event": "Over too", "end": past},
+        {"event": "Renewed", "ends": future, "expires": past},
+        {"event": "Open", "ends": None, "expires": past},  # expires: when the message is renewed
+    ]
+    answer, _ = read("alerts", entity("sensor.a", "4", {"alerts": rows}))
+    assert [item["label"] for item in answer["items"]] == ["Renewed", "Open"]
+    answer, card = read("alerts", entity("sensor.a", "2", {"alerts": rows[:2]}))
+    assert (answer["status"], answer["items"], card["state"]) == ("ok", [], "empty")
+
+
+@pytest.mark.parametrize(("kind", "domain"), [("news", "event"), ("radar", "image")])
+def test_a_time_in_the_future_becomes_stale_all_the_same(kind, domain):
+    def at(age):
+        state = entity(f"{domain}.a", "2029-01-01T00:00:00+00:00", {"title": "x"}, age=age)
+        return read(kind, state)[0]
+
+    assert at(5)["as_of"] == (NOW - timedelta(minutes=5)).isoformat()
+    assert at(24 * 60 + 1)["code"] == "stale"
 
 
 GOOD = {
     "alerts": ("binary_sensor.a", "on", LIVE_ALERT),
-    "radar": ("camera.a", "idle", {}),
+    "radar": ("image.a", None, {}),
     "scores": ("sensor.a", "IN", LIVE_TEAM),
     "traffic": ("sensor.a", "34", LIVE_TRAVEL),
 }
@@ -239,7 +366,11 @@ GOOD = {
 def test_a_source_past_the_age_limit_is_refused(kind):
     limit = MAX_AGE[kind].total_seconds() / 60
     for age, code in ((limit, None), (limit + 1, "stale")):
-        state = feed("Old", age=age) if kind == "news" else entity(*GOOD[kind], age=age)
+        if kind in ("news", "radar"):  # as old as the headline or picture, however new the report
+            at = (NOW - timedelta(minutes=age)).isoformat()
+            state = entity("event.a" if kind == "news" else "image.a", at, {"title": "Old"})
+        else:
+            state = entity(*GOOD[kind], age=age)
         answer, card = read(kind, state)
         assert (answer["code"], card is None) == (code, code is not None)
         assert (answer["status"], bool(answer["items"])) == (("unavailable", False) if code else ("ok", True))

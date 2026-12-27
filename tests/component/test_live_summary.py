@@ -23,7 +23,7 @@ LABELS = json.loads((Path(live.__file__).parent / "strings.json").read_text())["
 OPTIONS = {
     "television_url": "http://ha.local:8123",
     "live_alerts": ["binary_sensor.storm"],
-    "live_radar": "camera.radar",
+    "live_radar": "image.radar",
     "live_news": ["event.daily"],
     "live_scores": ["sensor.team"],
     "live_traffic": ["sensor.commute"],
@@ -45,7 +45,7 @@ async def tv(hass, fake_bridge, entry):
 async def sources(hass, fake_bridge, tv):
     """Every kind with one source that says something now."""
     hass.states.async_set("binary_sensor.storm", "on", LIVE_ALERT)
-    hass.states.async_set("camera.radar", "idle", {"friendly_name": "Rain"})
+    hass.states.async_set("image.radar", dt_util.utcnow().isoformat(), {"friendly_name": "Rain"})
     hass.states.async_set("event.daily", dt_util.utcnow().isoformat(), LIVE_FEED)
     hass.states.async_set("sensor.team", "IN", LIVE_TEAM)
     hass.states.async_set("sensor.commute", "34", LIVE_TRAVEL)
@@ -109,7 +109,7 @@ async def test_radar_uses_a_signed_picture(hass, fake_bridge, sources):
     (sent,) = fake_bridge.commands
     content = sent["content"]
     assert content["type"] == "image"
-    assert content["url"].startswith("http://ha.local:8123/api/camera_proxy/camera.radar?authSig=")
+    assert content["url"].startswith("http://ha.local:8123/api/image_proxy/image.radar?authSig=")
     assert content["title"].startswith("Radar. Updated ")
     assert "authSig" not in json.dumps(found)
 
@@ -129,7 +129,7 @@ async def test_signed_image_url_is_readable_without_login(hass, fake_bridge, sou
 
     assert await async_setup_component(hass, "image", {})
     await hass.data[DATA_COMPONENT].async_add_entities([Radar()])
-    (radar,) = hass.states.async_entity_ids("image")
+    (radar,) = set(hass.states.async_entity_ids("image")) - {"image.radar"}
     hass.config_entries.async_update_entry(sources, options={**OPTIONS, "live_radar": radar})
     await hass.async_block_till_done()
     assert (await ask(hass, "radar", show=True))["shown"] is True
@@ -147,7 +147,7 @@ async def test_an_old_source_shows_no_card(hass, fake_bridge, sources):
     hass.states.async_set("event.daily", old, LIVE_FEED)
     found = await ask(hass, "news", show=True)
     assert (found["status"], found["code"], found["shown"]) == ("unavailable", "stale", False)
-    hass.states.async_set("camera.radar", "unavailable")
+    hass.states.async_set("image.radar", "unavailable")
     found = await ask(hass, "radar", show=True)
     assert (found["status"], found["code"]) == ("unavailable", "source_offline")
     assert fake_bridge.commands == []
@@ -157,17 +157,22 @@ async def test_what_cannot_be_shown_is_still_answered(hass, fake_bridge, sources
     fake_bridge.results["glance_show"] = Failure("locked")
     for kind in ("scores", "radar"):
         found = await ask(hass, kind, show=True)
-        assert (found["status"], found["code"], found["shown"], len(found["items"])) == (
-            "ok",
-            "locked",
-            False,
-            1,
-        )
+        assert (found["status"], found["code"], found["shown"]) == ("ok", None, False)
+        assert (found["show_code"], len(found["items"])) == ("locked", 1)
     fake_bridge.state = cards_state()
     fake_bridge.state["components"]["glance"]["card_layouts"] = ["text"]
     await sources.runtime_data.async_refresh()
     found = await ask(hass, "scores", show=True)
-    assert (found["code"], found["shown"], len(found["items"])) == ("layout_unsupported", False, 1)
+    assert (found["show_code"], found["shown"], len(found["items"])) == ("layout_unsupported", False, 1)
+
+
+async def test_a_refused_show_does_not_hide_that_sources_are_missing(hass, fake_bridge, sources):
+    chosen = {**OPTIONS, "live_scores": ["sensor.team", "sensor.gone"]}
+    hass.config_entries.async_update_entry(sources, options=chosen)
+    await hass.async_block_till_done()
+    fake_bridge.results["glance_show"] = Failure("locked")
+    found = await ask(hass, "scores", show=True)
+    assert (found["code"], found["show_code"], found["shown"]) == ("partial", "locked", False)
 
 
 async def test_radar_without_an_address_for_the_television_is_not_shown(hass, fake_bridge, sources):
@@ -177,7 +182,7 @@ async def test_radar_without_an_address_for_the_television_is_not_shown(hass, fa
     hass.config.internal_url = hass.config.external_url = hass.config.api = None
     fake_bridge.commands.clear()
     found = await ask(hass, "radar", show=True)
-    assert (found["code"], found["shown"]) == ("no_television_url", False)
+    assert (found["show_code"], found["shown"]) == ("no_television_url", False)
     assert fake_bridge.commands == []
 
 

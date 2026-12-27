@@ -76,7 +76,7 @@
         },
         "data_description": {
           "live_alerts": "Sensors that are on, or count, while a weather alert is active. Not used when their last report is older than 30 minutes.",
-          "live_radar": "One camera or image with the radar picture. Not used when it is older than 30 minutes.",
+          "live_radar": "One image entity with the radar picture. A camera cannot be chosen: it does not say when its picture was made. Not used when it is older than 30 minutes.",
           "live_news": "Event entities of news feeds, such as those of Feedreader. Not used when their latest entry is older than 24 hours.",
           "live_scores": "One sensor for each team, such as those of TeamTracker. Not used when their last report is older than 30 minutes.",
           "live_traffic": "Travel time sensors, such as those of Waze Travel Time. Their names are shown, their origin and destination are not. Not used when their last report is older than 30 minutes."
@@ -1108,6 +1108,7 @@
         "updated": "Updated {time}",
         "updated_between": "Updated between {first} and {last}",
         "partial": "Some sources did not answer",
+        "truncated": "There are more",
         "no_alerts": "No active alerts",
         "distance": "Distance",
         "game_pre": "Upcoming",

@@ -4,7 +4,7 @@ from ipaddress import ip_address
 
 import pytest
 from homeassistant import config_entries
-from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.data_entry_flow import FlowResultType, InvalidData
 from homeassistant.helpers.service_info.zeroconf import ZeroconfServiceInfo
 
 from custom_components.bigscreen_bridge.const import DOMAIN
@@ -388,7 +388,7 @@ async def test_aliases_are_bounded(hass, fake_bridge, setup_entry, aliases):
 async def test_live_sources_are_chosen_and_removed(hass, fake_bridge, setup_entry):
     chosen = {
         "live_alerts": ["binary_sensor.storm"],
-        "live_radar": "camera.radar",
+        "live_radar": "image.radar",
         "live_news": ["event.news"],
         "live_scores": ["sensor.team"],
         "live_traffic": ["sensor.commute"],
@@ -409,3 +409,11 @@ async def test_live_sources_are_chosen_and_removed(hass, fake_bridge, setup_entr
         "television_cameras": ["camera.door"],
         "live_radar": "image.radar",
     }
+
+
+async def test_a_camera_cannot_be_the_radar(hass, fake_bridge, setup_entry):
+    """It does not say when its picture was made, so nobody could tell an old one."""
+    result = await options_step(hass, setup_entry, "live_sources")
+    with pytest.raises(InvalidData):
+        await hass.config_entries.options.async_configure(result["flow_id"], {"live_radar": "camera.radar"})
+    assert setup_entry.options == {}
