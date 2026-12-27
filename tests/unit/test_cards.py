@@ -14,6 +14,7 @@ from custom_components.bigscreen_bridge.cards import (
     CARD,
     LIMIT,
     Refused,
+    card_size,
     encode,
     pages,
     supported,
@@ -297,6 +298,72 @@ def test_card_over_the_byte_limit_is_refused_here():
     assert size < LIMIT == 12000
 
 
+@pytest.mark.parametrize(
+    ("value", "size"),
+    [
+        (0, 1),
+        (-0.0, 1),
+        (1.0, 1),
+        (-12, 3),
+        (1e3, 4),
+        (2**53 - 1, 16),
+        (-(2.0**53) + 1, 17),
+        (2**53, 24),
+        (1e300, 24),
+        (10**400, 24),
+        (0.5, 24),
+        (-1e-9, 24),
+        (float("inf"), 24),
+        (True, 4),
+        (False, 5),
+        (None, 4),
+        ("", 2),
+        ("é\U0001f3ac", 8),
+        ('"\\', 6),
+        ("\n/", 4),
+        ([], 2),
+        ([1, "a"], 7),
+        ({}, 2),
+        ({"a": 1.0, "é": [None]}, 19),
+    ],
+)
+def test_the_size_counts_numbers_by_their_value(value, size):
+    assert card_size(value) == size
+
+
+@pytest.mark.parametrize("extra", [{1: 2}, b"x", {"x"}, "\ud83c", object()])
+def test_what_cannot_be_measured_is_an_invalid_card(extra):
+    with pytest.raises(vol.Invalid):
+        CARD({**minimal_card("text"), "extra": extra})
+
+
+def test_no_depth_of_nesting_is_too_much_to_measure():
+    value = []
+    for _ in range(50_000):
+        value = [value]
+    assert card_size(value) == 100_002
+    assert CARD({**minimal_card("text"), "extra": value}).code == "card_too_large"
+
+
+def card_of(size, **more):
+    """A text card of exactly `size` bytes as the contract counts them."""
+    card = {**minimal_card("text"), **more, "items": [{"text": "x" * 600}] * 19 + [{"text": ""}]}
+    card["items"][-1] = {"text": "x" * (size - card_size({"type": "card", "schema": 1, **card}))}
+    return card
+
+
+def test_the_byte_limit_does_not_depend_on_how_a_number_is_spelled():
+    for spelled in ({"expires": 60}, {"expires": 60.0, "page_size": 2.0}, {"schema": 1.0, "expires": 6e1}):
+        fits = CARD(card_of(12000, **spelled))
+        assert not isinstance(fits, Refused) and encode(fits)
+        assert CARD(card_of(12001, **spelled)).code == "card_too_large"
+
+
+def test_a_chart_value_that_is_not_whole_counts_24_bytes():
+    whole, broken = (card_size(with_item("chart", value=value)) for value in (5, 0.5))
+    assert broken - whole == 23
+
+
 def test_pages():
     assert pages({"layout": "text", "items": [1, 2, 3]}) == 3
     assert pages({"layout": "list", "items": [1] * 7}) == 2
@@ -313,6 +380,8 @@ def test_pages():
         ({"components": None}, "glance_absent"),
         ({"glance.ready": False}, "glance_absent"),
         ({"features": ["components"]}, "cards_unsupported"),
+        ({"glance.features": ["card_select"]}, "cards_unsupported"),
+        ({"glance.features": None}, "cards_unsupported"),
         ({"glance.card_schema": None}, "cards_unsupported"),
         ({"glance.card_schema": 2}, "cards_unsupported"),
         ({"glance.card_schema": True}, "cards_unsupported"),

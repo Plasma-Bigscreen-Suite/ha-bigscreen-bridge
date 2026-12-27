@@ -8,8 +8,7 @@ import voluptuous as vol
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import translation
 
-from custom_components.bigscreen_bridge.cards import LIMIT, encode
-from custom_components.bigscreen_bridge.client import compact
+from custom_components.bigscreen_bridge.cards import LIMIT, card_size, encode
 from custom_components.bigscreen_bridge.const import DOMAIN
 from custom_components.bigscreen_bridge.references import Target, store
 
@@ -143,9 +142,9 @@ async def test_a_large_card_is_sent_as_plain_utf8_within_the_bridges_limit(hass,
 
 async def test_the_largest_cjk_card_goes_out_in_one_frame(hass, fake_bridge, tv):
     card = {"layout": "text", "title": "沙丘", "items": [{"text": "沙" * 600}] * 6 + [{"text": "丘"}]}
-    room = LIMIT - len(compact(encode(card)).encode())
+    room = LIMIT - card_size(encode(card))
     card["items"][-1] = {"text": "丘" * (1 + room // 3) + "x" * (room % 3)}
-    assert len(compact(encode(card)).encode()) == LIMIT
+    assert card_size(encode(card)) == LIMIT
     assert (await show(hass, card=card))["status"] == "shown"
     (frame,) = fake_bridge.frames[-1:]
     assert LIMIT < len(frame.encode()) < MAX_MESSAGE

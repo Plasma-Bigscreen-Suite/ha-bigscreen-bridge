@@ -8,23 +8,21 @@ translations, by key.
 """
 
 import ipaddress
-import json
 import math
 import re
 
 import voluptuous as vol
 from homeassistant.util import dt as dt_util
 
-from .client import compact
 from .context import build_context, clean, finite
 from .entity import APP_NAMES
 from .references import Refused
 from .validation import number, pattern, text
 
-LIMIT = 12000  # bytes of a card as compact UTF-8 JSON
+LIMIT = 12000  # bytes of a card as `card_size` counts them
 SCHEMA = 1
 SHORTEST = 5  # seconds: the least a card with references may live
-FEATURE = "cards"  # in the snapshot's `features`: the bridge forwards cards
+FEATURE = "cards"  # in the `features` of the snapshot and of Glance: each of them takes cards
 UNAVAILABLE = ("glance_absent", "cards_unsupported", "layout_unsupported", "nothing_playing")
 LAYOUT = re.compile(r"[a-z0-9_]{1,64}")  # a layout's name, known here or not
 # An image address: these ASCII characters, and `%` only as an escape. The rule is spelled out here
@@ -135,6 +133,34 @@ def _content(card):
     return {"type": "card", "schema": SCHEMA, **card}
 
 
+def card_size(value):
+    """The bytes of `value` as compact UTF-8 JSON, counted the same in every language.
+
+    A number counts by its value and not by its spelling: the digits of a whole number below 2**53
+    and its sign, 24 bytes for any other. Of text only `"` and `\\` count as escaped. A loop, so that
+    no depth of nesting is too much. TypeError or UnicodeEncodeError for what is not JSON.
+    """
+    size, rest = 0, [value]
+    while rest:
+        part = rest.pop()
+        if isinstance(part, str):
+            size += 2 + len(part.encode()) + part.count('"') + part.count("\\")
+        elif isinstance(part, dict) and all(isinstance(key, str) for key in part):
+            size += 2 + max(0, 2 * len(part) - 1)  # braces, colons and commas
+            rest += [*part, *part.values()]
+        elif isinstance(part, list):
+            size += 2 + max(0, len(part) - 1)
+            rest += part
+        elif part is None or isinstance(part, bool):
+            size += 5 if part is False else 4
+        elif isinstance(part, (int, float)):
+            whole = abs(part) < 2**53 and part == int(part)
+            size += len(str(int(part))) if whole else 24
+        else:
+            raise TypeError("not JSON")
+    return size
+
+
 def _judged(card):
     """`card` when it can be checked here, else a Refused with the code of the answer.
 
@@ -151,10 +177,10 @@ def _judged(card):
     if layout not in LAYOUTS:
         return Refused("layout_unsupported")
     try:
-        text_ = json.dumps(_content(card), ensure_ascii=False, separators=(",", ":"))
-    except (RecursionError, TypeError, ValueError):
+        size = card_size(_content(card))
+    except (TypeError, ValueError):
         return card  # it holds something that is not plain JSON, such as a date: the schema decides
-    return Refused("card_too_large") if len(text_.encode(errors="surrogatepass")) > LIMIT else card
+    return Refused("card_too_large") if size > LIMIT else card
 
 
 def _checked(card):
@@ -169,7 +195,7 @@ CARD = vol.Schema(vol.All(_judged, _checked))
 def encode(card):
     """The content object Glance takes; Refused when it is too large."""
     content = _content(card)
-    if len(compact(content).encode()) > LIMIT:
+    if card_size(content) > LIMIT:
         raise Refused("card_too_large")
     return content
 
@@ -185,7 +211,8 @@ def supported(data, layout):
     if not isinstance(glance, dict) or glance.get("ready") is False:
         return "glance_absent"
     schema = glance.get("card_schema")
-    if FEATURE not in (data.get("features") or []) or type(schema) is not int or schema != SCHEMA:
+    offered = all(FEATURE in (source.get("features") or []) for source in (data, glance))
+    if not offered or type(schema) is not int or schema != SCHEMA:
         return "cards_unsupported"
     return None if layout in (glance.get("card_layouts") or []) else "layout_unsupported"
 
