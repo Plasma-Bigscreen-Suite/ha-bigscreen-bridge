@@ -2,11 +2,13 @@
 
 import asyncio
 import copy
+from datetime import timedelta
 
 import pytest
 from homeassistant.core import Context, SupportsResponse
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
+from homeassistant.util import dt as dt_util
 from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.bigscreen_bridge import lookup, playback
@@ -301,6 +303,8 @@ async def test_music_assistant_absent_is_unavailable(hass, fake_bridge, tv, musi
     ("reply", "code"),
     [
         (HomeAssistantError("no"), "music_search_failed"),
+        (RuntimeError("client library"), "music_search_failed"),
+        (TimeoutError(), "music_search_failed"),
         ({}, "invalid_response"),
         ({"albums": 1}, "invalid_response"),
     ],
@@ -345,6 +349,42 @@ async def test_music_that_starts_later_or_not_at_all(hass, fake_bridge, tv, musi
     assert not asking.done()
     hass.states.async_set(music.player, "playing", playing)
     assert (await asking)["status"] == "playing"
+
+
+@pytest.mark.parametrize(
+    ("before", "after", "status"),
+    [
+        ({"media_position": 100}, [("playing", {"media_position": 110})], "requested"),
+        ({"media_position": 100}, [("playing", {"media_position": 99.5})], "requested"),
+        ({"media_position": 100}, [("playing", {"media_position": 60})], "requested"),
+        ({"media_position": 100}, [("playing", {"volume_level": 0.5})], "requested"),
+        ({}, [("playing", {"media_position": 0})], "requested"),
+        ({"media_position": 100}, [("playing", {"media_position": 0})], "playing"),
+        (
+            {"media_position": 0, "media_position_updated_at": dt_util.utcnow() - timedelta(seconds=100)},
+            [("playing", {"media_position": 0})],  # reported once, at the song's start
+            "playing",
+        ),
+        ({"media_position": 100}, [("idle", {}), ("playing", {"media_position": 100})], "playing"),
+    ],
+)
+async def test_a_song_that_was_already_playing_must_start_again(
+    hass, fake_bridge, tv, music, monkeypatch, before, after, status
+):
+    """Any later report of the same song, such as another volume, does not say that it started."""
+    song = {"media_content_id": TRACK["uri"]}
+    music.reply["tracks"] = [TRACK]
+    hass.states.async_set(music.player, "playing", {**song, **before})
+    monkeypatch.setattr(playback, "EVIDENCE_TIMEOUT", 0.3)
+    (row,) = (await find(hass, "giorgio", "track"))["results"]
+    asking = hass.async_create_task(act(hass, "play_reference", ref=row["ref"]))
+    async with asyncio.timeout(5):
+        await music.asked.wait()
+    await asyncio.sleep(0.05)
+    for state, attributes in after:
+        hass.states.async_set(music.player, state, {**song, **attributes})
+        await asyncio.sleep(0)
+    assert (await asking)["status"] == status
 
 
 async def test_music_that_is_refused_or_gone(hass, fake_bridge, tv, music):

@@ -2,7 +2,7 @@
 
 The reference is used up before anything is sent, so no repeat of a call can send twice. Then the
 result is checked against the television as it is now, and one command goes out. "playing" is
-reported only when the television shows that very content playing after the command was sent.
+reported only when the television shows that very content start to play after the command was sent.
 """
 
 import asyncio
@@ -12,14 +12,18 @@ from homeassistant.core import callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.event import async_track_state_change_event
 
+from .cards import music_playing
 from .client import ERRORS, BridgeClientError, code_of, status_of
-from .context import application, section
+from .context import application, finite, section
 from .lookup import search_results
 from .media_player import couchside_music
 from .references import Refused, store
 
 DEADLINE = 45.0  # seconds playing may take in all: somebody waits for the answer
 EVIDENCE_TIMEOUT = 10.0  # seconds for the television to show that it plays
+# A song or video starts again when its position goes from later than DRIFT seconds after it to at most
+# BEGINNING. Reports of a position differ by a second or two.
+BEGINNING, DRIFT = 15.0, 3.0
 # Of the snapshot's `content_types`, by application.
 PREFIXES = {"stremio": "stremio_", "vacuumtube": "youtube_", "flimmer": "flimmer_"}
 
@@ -45,49 +49,77 @@ def evidence(data, target):
     return media.get("state") == "playing" and media.get(key) == wanted
 
 
-async def _until(seen, listen, over=lambda: False):
-    """Wait until `seen()`, for EVIDENCE_TIMEOUT at most or until `over()`; whether it was seen.
+class _Start:
+    """Watches from before a command is sent until the content is seen to start playing.
 
-    `listen`: calls the function it is given at every change, and returns what ends that.
+    What was already playing has started only when something else was seen in between, or when its
+    position went back to the beginning. Any later report of it says no more than the one before.
     """
-    if seen():
-        return True
-    done = asyncio.Event()
+
+    def __init__(self, look, listen, over=lambda: False):
+        """`look`: (whether the content plays, its position), or None while nobody can tell.
+
+        `listen`: calls the function it is given at every change, and returns what ends that.
+        """
+        self._look, self._over = look, over
+        self._already, self._position = look() or (True, None)
+        self._started, self._done = False, asyncio.Event()
+        self.close = listen(self._changed)
 
     @callback
-    def changed(*_):
-        if over() or seen():
-            done.set()
+    def _changed(self, *_):
+        seen = self._look()
+        if seen is None:
+            self._started = False
+        else:
+            playing, position = seen
+            self._already = self._already and playing
+            again = None not in (position, self._position) and (
+                position <= BEGINNING and self._position - position > DRIFT
+            )
+            self._started = playing and (self._started or not self._already or again)
+        if self._started or self._over():
+            self._done.set()
+        else:
+            self._done.clear()
 
-    remove = listen(changed)
-    try:
-        async with asyncio.timeout(EVIDENCE_TIMEOUT):
-            await done.wait()
-    except TimeoutError:
-        return False
-    finally:
-        remove()
-    return seen()
+    async def seen(self):
+        """Wait for it, for EVIDENCE_TIMEOUT at most; whether it was seen."""
+        with contextlib.suppress(TimeoutError):
+            async with asyncio.timeout(EVIDENCE_TIMEOUT):
+                await self._done.wait()
+        return self._started
 
 
-async def _confirmed(coordinator, target, before):
-    """Wait for the evidence in the snapshots the bridge pushes; nothing is asked of the television.
+def _on_bridge(coordinator, target):
+    """The start of `target` in the snapshots the bridge pushes; nothing is asked of the television."""
 
-    `before`: the snapshot from before the command. It is no evidence, and neither is the last one
-    of a connection that is lost.
-    """
+    def look():
+        if not coordinator.last_update_success:  # the last snapshot of a lost connection
+            return None
+        media = section(application(coordinator.data, target.app).get("media"))
+        return evidence(coordinator.data, target), finite(media.get("position"))
 
-    def seen():
-        current = coordinator.last_update_success and coordinator.data is not before
-        return current and evidence(coordinator.data, target)
+    return _Start(look, coordinator.async_add_listener, lambda: coordinator.closing)
 
-    return await _until(seen, coordinator.async_add_listener, lambda: coordinator.closing)
+
+def _on_music(hass, entity_id, target):
+    """The start of `target` in what Music Assistant's player reports."""
+
+    def look():
+        state = hass.states.get(entity_id)
+        if state is None or state.state != "playing":
+            return False, None
+        same = state.attributes.get("media_content_id") == target.content_id
+        return same, music_playing(state)["position"]
+
+    return _Start(look, lambda changed: async_track_state_change_event(hass, entity_id, changed))
 
 
 async def _open_music(hass, coordinator, target, context):
     """Play it on Music Assistant's player of this television, then show it there."""
-    before = couchside_music(hass, coordinator.data)
-    entity_id = before.entity_id
+    entity_id = couchside_music(hass, coordinator.data).entity_id
+    start = _on_music(hass, entity_id, target)
     try:
         await hass.services.async_call(
             "media_player",
@@ -96,20 +128,15 @@ async def _open_music(hass, coordinator, target, context):
             blocking=True,
             context=context,
         )
+        if "couchside_now_playing" in application(coordinator.data, "couchside").get("content_types", []):
+            with contextlib.suppress(*ERRORS):  # the music plays, seen or not
+                shown = {"content_type": "now_playing", "content_id": ""}
+                await coordinator.client.command("open", app="couchside", **shown)
+        return _answer("playing" if await start.seen() else "requested", None, target)
     except HomeAssistantError:
         return _answer("error", "music_failed", target)
-    if "couchside_now_playing" in application(coordinator.data, "couchside").get("content_types", []):
-        with contextlib.suppress(*ERRORS):  # the music plays, seen or not
-            shown = {"content_type": "now_playing", "content_id": ""}
-            await coordinator.client.command("open", app="couchside", **shown)
-
-    def seen():
-        state = hass.states.get(entity_id)
-        current = state is not None and state is not before and state.state == "playing"
-        return current and state.attributes.get("media_content_id") == target.content_id
-
-    playing = await _until(seen, lambda changed: async_track_state_change_event(hass, entity_id, changed))
-    return _answer("playing" if playing else "requested", None, target)
+    finally:
+        start.close()
 
 
 async def _refusal(hass, coordinator, target):
@@ -132,7 +159,7 @@ async def _refusal(hass, coordinator, target):
 async def _open(coordinator, target, resume):
     """Send the one command; the answer of `play_reference` for it."""
     options = {"resume": resume} if target.app == "stremio" else {}
-    before = coordinator.data
+    start = _on_bridge(coordinator, target)
     try:
         result = await coordinator.client.command(
             "open",
@@ -141,18 +168,19 @@ async def _open(coordinator, target, resume):
             content_id=target.content_id,
             **options,
         )
+        if target.kind == "series":
+            return _answer("details_opened", None, target)
+        chooses = section(result).get("delivery") in ("detail", "stream_selection")
+        if target.app == "stremio" and (chooses or not resume):
+            return _answer("selection_required", None, target)
+        return _answer("playing" if await start.seen() else "requested", None, target)
     except ERRORS as exc:
         code = exc.code if isinstance(exc, BridgeClientError) else None
         if code in (None, "command_timeout"):  # sent, and nobody knows what became of it
             return _answer("requested", "unconfirmed", target)
         return _answer(status_of(code), code_of(exc), target)
-    if target.kind == "series":
-        return _answer("details_opened", None, target)
-    chooses = section(result).get("delivery") in ("detail", "stream_selection")
-    if target.app == "stremio" and (chooses or not resume):
-        return _answer("selection_required", None, target)
-    playing = await _confirmed(coordinator, target, before)
-    return _answer("playing" if playing else "requested", None, target)
+    finally:
+        start.close()
 
 
 async def play(hass, coordinator, user_id, ref, resume=False, *, from_tv=False, context=None):

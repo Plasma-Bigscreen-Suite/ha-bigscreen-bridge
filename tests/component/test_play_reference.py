@@ -157,18 +157,40 @@ async def test_what_played_before_the_command_is_no_evidence(hass, fake_bridge, 
     assert (found["status"], len(opens(fake_bridge))) == ("requested", 1)
 
 
+@pytest.mark.parametrize(
+    ("position", "later", "status"),
+    [(100, 101, "requested"), (100, None, "requested"), (None, 0, "requested"), (100, 1, "playing")],
+)
+async def test_a_video_that_was_already_playing_must_start_again(
+    hass, fake_bridge, tv, position, later, status
+):
+    def at(seconds):
+        apps = watching(SECOND)
+        apps[0]["media"]["position"] = seconds
+        return apps
+
+    async def opened(request):
+        await fake_bridge.push(apps=at(later))
+        return {}
+
+    _, refs = await find(hass, fake_bridge)
+    await push(hass, fake_bridge, tv, apps=at(position))
+    fake_bridge.results["open"] = opened
+    assert (await act(hass, "play_reference", ref=refs[1]))["status"] == status
+
+
 async def test_the_last_snapshot_of_a_lost_connection_is_no_evidence(hass, fake_bridge, tv, monkeypatch):
     """The television says that it plays, then the connection drops before the wait begins."""
     _, refs = await find(hass, fake_bridge)
-    confirmed = playback._confirmed
+    seen = playback._Start.seen
 
-    async def lost(*args):
+    async def lost(start):
         await push(hass, fake_bridge, tv, apps=watching(SECOND))
         await fake_bridge.drop()
         await until(lambda: not tv.runtime_data.last_update_success)
-        return await confirmed(*args)
+        return await seen(start)
 
-    monkeypatch.setattr(playback, "_confirmed", lost)
+    monkeypatch.setattr(playback._Start, "seen", lost)
     assert (await act(hass, "play_reference", ref=refs[1]))["status"] == "requested"
 
 

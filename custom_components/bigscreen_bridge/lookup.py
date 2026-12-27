@@ -7,12 +7,13 @@ Nothing here plays anything: `playback.py` does, for a reference handed out here
 """
 
 import asyncio
+import logging
 import re
 import unicodedata
 from dataclasses import replace
 from time import monotonic
 
-from homeassistant.exceptions import HomeAssistantError, ServiceNotFound
+from homeassistant.exceptions import ServiceNotFound
 from homeassistant.helpers import entity_registry as er
 
 from .client import ERRORS, BridgeClientError, code_of, status_of
@@ -20,6 +21,7 @@ from .context import IMDB, application, clean, section
 from .media_player import couchside_music
 from .references import TTL, Target, store
 
+_LOGGER = logging.getLogger(__name__)
 PAGE, PAGES = 50, 4  # how much of a library is read: its first 200 entries
 DEADLINE = 45.0  # seconds a lookup may take in all: somebody is waiting for the spoken answer
 READS, READ_PAUSE = 3, 1.5  # reads of a search's results, and the seconds between them
@@ -265,7 +267,8 @@ async def _music(hass, coordinator, kind, query, limit, context):
         )
     except ServiceNotFound:
         return [], ("unavailable", "music_assistant_absent")
-    except HomeAssistantError:
+    except Exception as exc:  # also the errors of its client library, which it passes on
+        _LOGGER.debug("Music Assistant's search failed: %s", type(exc).__name__)
         return [], ("error", "music_search_failed")
     items = section(answer).get(MUSIC[kind])
     if not isinstance(items, list):
