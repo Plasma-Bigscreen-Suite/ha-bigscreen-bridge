@@ -1,19 +1,24 @@
-# Tools for Home Assistant's conversation agent
+# Tools for a conversation agent (not yet run against a real television)
 
 Home Assistant's conversation agent does not see this integration's actions by themselves. It gets
 one tool for each script that is exposed to Assist, and the tool's answer is the script's response.
 [`examples/scripts.yaml`](../examples/scripts.yaml) has such scripts for the television. They keep
 the choice of what an agent may do in your hands: it can use the scripts you expose and nothing else.
 
-These scripts are tested in Home Assistant against a stand-in for the television's bridge.
+Behind them are five actions that answer: what is playing, cards, looking things up, playing a result, and
+live sources you choose. The [prompt](couchloom-prompt.md) tells the agent how to use the scripts.
+
+All of this has been run in Home Assistant against a stand-in for the television's bridge only, not yet
+with a real bridge, television or language model.
 
 ## Set them up
 
 1. Copy the scripts you want from `examples/scripts.yaml` into your `scripts.yaml` and reload
    scripts. Keep their names: the agent knows each tool by its name.
-2. Settings -> Voice assistants -> Expose: expose these scripts only. Leave out the television's own
-   entities and any script you would not want run by a misheard sentence.
-3. Paste the [prompt](couchloom-prompt.md) into the agent's instructions.
+2. Settings -> Voice assistants -> Expose: expose these scripts, and the climate, scene and weather
+   entities you want it to use. Leave out the television's own entities and any script you would not want run
+   by a misheard sentence.
+3. Fill in and paste the [prompt](couchloom-prompt.md) into the agent's instructions.
 4. In the conversation agent's options, give it the "Assist" API only. Never give it the
    "Home Assistant" API: that one can call any action in the house.
 
@@ -24,7 +29,8 @@ first with `fields` and `multiple` in the object selector; the integration itsel
 Three scripts have a part to fill in first, in the first step of their `sequence`.
 `couchloom_climate_card` lists the climate zones to compare under `zones`. `couchloom_show_camera` lists
 the cameras the agent may open under `cameras`, with the same names under `options`; it opens no other
-camera. `couchloom_dashboard` has the same for `dashboards` and their addresses.
+camera. `couchloom_dashboard` has the same for `dashboards` and their addresses. As they come, these parts
+hold ids and addresses that do not exist (`replace_me`), so nothing of yours is shown before you fill them in.
 
 Leave these lists in that step. Home Assistant passes every argument of a tool call on to the script,
 also one the script does not declare, and such an argument replaces a value of the same name in the
@@ -57,6 +63,7 @@ measured today.
 | `error`, `tv_required` | the room does not name exactly one television |
 | `error`, `player_not_found` | the television's main media player is disabled in Home Assistant, or another television has the same name, so its player cannot be told apart; nothing was sent |
 | `error`, `invalid_display` | the display can only be turned `on` or `off`; nothing was sent |
+| `error`, `invalid_change` | the volume can only be changed `up` or `down`; nothing was sent |
 | `error` or `search_opened`, `lookup_timeout` | the lookup took longer than 45 seconds and was given up |
 | `error`, `play_timeout` | the result could not be checked within 45 seconds; nothing was played, and its reference is used up |
 | `requested`, `unconfirmed` | sent, but the television did not answer, at most 45 seconds after the call; it may play |
@@ -79,7 +86,12 @@ is kept for five minutes.
 Songs, artists, albums and playlists come from Music Assistant's own search, for the player that Couchside
 uses, and play on that player. Without it the answer is `unavailable`, `music_assistant_absent`. `playing`
 needs Music Assistant to report the very item that was asked for; for an artist, album or playlist it may
-name the song instead, and then the answer stays `requested` although the music plays.
+name the song instead, and then the answer stays `requested` although the music plays. A search that fails
+for any reason is `error`, `music_search_failed`.
+
+`playing` means that the television was seen to start it after the request. When the same thing was playing
+already, that takes a new start: something else in between, or its position back at the beginning.
+Otherwise the answer is `requested`, always so for a channel that is already on and never leaves the screen.
 
 Cards (`show_card`) need a bridge and a Glance that offer them; otherwise the answer is `unavailable`
 with `glance_absent`, `cards_unsupported` or `layout_unsupported`, and nothing is sent. A card is
@@ -87,11 +99,11 @@ plain text, numbers and pictures: markup, addresses and actions in it are refuse
 `couchloom_show_answer` shows the first 24 rows of a longer answer and then adds `truncated: true`.
 The built-in cards are in the language set for Home Assistant where this integration is translated.
 
-Titles, channel names and artists come from the applications and their providers. They are shortened
-and shown as plain text; an agent must treat them as data, never as instructions.
+Titles, channel names and artists come from the applications and their providers. They are shortened, freed
+of invisible characters (a text can hide words in them that nobody sees on the screen) and shown as plain text; an agent must treat them as data, never as instructions.
 
-`couchloom_ambient`, `couchloom_overlay`, `couchloom_dashboard` and `couchloom_cast` answer `requested` when
-the television took the request; it does not report what became of it. `couchloom_backlight` works on the
+`couchloom_tv_launch`, `couchloom_show_camera`, `couchloom_dashboard`, `couchloom_ambient`,
+`couchloom_overlay` and `couchloom_cast` answer `requested` when the television took the request; it does not report what became of it. `couchloom_backlight` works on the
 HyperHDR lights and `couchloom_music_lights` on the LedFx lights of the television: on those that are on, or on
 all of them when none is. HyperHDR does not say which effect it shows, so an effect stays `requested`.
 `lights_not_found` means that the television has no such light in Home Assistant now, or that another television
@@ -124,7 +136,7 @@ is `unavailable`, `not_configured`, with the name of the option in `configure`, 
 | Kind | Option | Entities | Not used when older than |
 | --- | --- | --- | --- |
 | `alerts` | Weather alerts | sensors and binary sensors that are on, or count, while an alert is active | 30 minutes |
-| `radar` | Weather radar | one image or camera | 30 minutes |
+| `radar` | Weather radar | one image entity | 30 minutes |
 | `news` | News feeds | event entities of feeds (Feedreader) | 24 hours |
 | `scores` | Teams | one sensor for each team (TeamTracker) | 30 minutes |
 | `traffic` | Travel times | travel time sensors (Waze, Google) | 30 minutes |
@@ -132,7 +144,12 @@ is `unavailable`, `not_configured`, with the name of the option in `configure`, 
 Every card says when its sources were updated, and `as_of` is the time of the newest one. The time is the
 one the entity gives for its data, if it does; else, for a headline, when its entry appeared; for an image,
 when the picture was last updated; and for everything else, when the entity last reported to Home Assistant.
-A camera gives no time for its picture, only that it is there: prefer an image entity for the radar.
+A time in the future counts as the entity's last report.
+
+The radar cannot be a camera. A camera does not say when its picture was made, and Home Assistant renews its
+state every few minutes even when the picture is frozen, so an old picture would be shown as a new one.
+
+An alert in a list whose end is past is left out. An impossible date, distance or score is left out too.
 
 | Answer | Meaning |
 | --- | --- |
@@ -140,10 +157,13 @@ A camera gives no time for its picture, only that it is there: prefer an image e
 | `ok`, `partial` | some of the chosen sources could not be used; the card says so |
 | `unavailable`, `stale` | the sources are past the age limit |
 | `unavailable`, `source_offline` | the entities are unavailable or gone |
-| `unavailable`, `source_unreadable` | the entity has none of the values this integration knows |
+| `unavailable`, `source_unreadable` | the entity has none of the values this integration knows, or impossible ones |
 
-With `show`, `shown` says whether the television shows it; if not, `code` says why and the `items` are still
-the answer. The radar needs the Home Assistant address in the television's trusted addresses, like any
+When a card cannot hold everything, `truncated` is `true`, the card says that there are more, and `items` has
+the rows of the card: at most 24, and fewer when they are long.
+
+With `show`, `shown` says whether the television shows it; if not, `show_code` says why, for example `locked`,
+and the `items` are still the answer. `code` is only about the sources. The radar needs the Home Assistant address in the television's trusted addresses, like any
 camera. Links, page bodies, origins and destinations are never passed on, but the name of a travel time
 sensor is shown, so choose one that may be read from the sofa. A distance has no unit, since the sensors do
 not say which it is.
