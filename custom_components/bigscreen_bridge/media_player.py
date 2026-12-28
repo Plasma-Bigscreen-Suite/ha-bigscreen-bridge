@@ -217,6 +217,10 @@ class BigscreenPlayer(CoordinatorEntity, MediaPlayerEntity):
                     continue
                 if command in capabilities:
                     flags |= feature
+            # Some applications offer `pause` only while they play. A paused one must take it too:
+            # it makes a pause of the bridge's own, for an interruption, the viewer's.
+            if "play" in capabilities and self._media.get("state") == "paused":
+                flags |= MediaPlayerEntityFeature.PAUSE
         if music := self._music:
             flags |= MediaPlayerEntityFeature(int(music.attributes.get("supported_features", 0))) & _FORWARDED
         return flags
@@ -370,7 +374,14 @@ class BigscreenPlayer(CoordinatorEntity, MediaPlayerEntity):
         await self._player_command("play")
 
     async def async_media_pause(self):
-        await self._player_command("pause")
+        try:
+            await self._player_command("pause")
+        except HomeAssistantError as exc:
+            # The application is paused already and offers no `pause`. The bridge took note before
+            # it asked the application: it will not resume it.
+            refused = getattr(exc.__cause__, "code", None) == "unsupported"
+            if not refused or self._media.get("state") != "paused":
+                raise
 
     async def async_media_stop(self):
         await self._player_command("stop")

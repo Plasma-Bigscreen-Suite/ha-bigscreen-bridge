@@ -43,9 +43,9 @@ couchloom_tv_pause:
   alias: Couchloom TV pause
   mode: queued
   description: >-
-    Pauses what the TV plays and returns what was playing (title, IMDb id, episode, artist or
-    channel). Use it to pause, and when a question about what is on comes with the request to
-    pause. It never resumes.
+    Pauses what is on the TV and returns what it was (title, IMDb id, episode, artist or channel).
+    Use it for every request to pause, alone or with a question, also when the TV already says
+    paused: only then does it stay paused after your answer. It never resumes.
   fields:
     area:
       name: Room
@@ -60,7 +60,9 @@ couchloom_tv_pause:
       then:
         - stop: ""
           response_variable: tv
-    - if: "{{ not tv.now_playing or tv.now_playing.state not in ('playing', 'buffering') }}"
+    # `paused` gets the pause too. The TV pauses by itself when a voice request begins and resumes
+    # after the answer, unless it was told to pause in between. With `idle` there is nothing to pause.
+    - if: "{{ not tv.now_playing or tv.now_playing.state not in ('playing', 'buffering', 'paused') }}"
       then:
         - variables:
             result: "{{ {'status': 'nothing_playing', 'tv': tv.tv, 'was_playing': tv.now_playing} }}"
@@ -378,7 +380,7 @@ couchloom_tv_playback:
   mode: queued
   description: >-
     Resumes, pauses or stops what the TV plays, or goes to the next or previous track (music
-    only). Returns the state read back. To pause and know what was playing, use the pause tool.
+    only). Returns the state read back. For a request to pause, use the pause tool instead.
   fields:
     command:
       name: Command

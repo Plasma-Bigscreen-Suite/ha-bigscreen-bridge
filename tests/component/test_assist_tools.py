@@ -22,7 +22,8 @@ from pytest_homeassistant.common import async_fire_time_changed
 
 from custom_components.bigscreen_bridge.const import DOMAIN
 
-from ..snapshots import LIGHTS, cards_state, dune, library, playing
+from ..fake_bridge import Failure
+from ..snapshots import INTERRUPTION, LIGHTS, app, cards_state, dune, library, playing
 from . import entity_id, push, setup, unload
 from .test_camera_picker import cameras  # noqa: F401  (a fixture)
 
@@ -180,9 +181,73 @@ async def test_pause_script_captures_metadata_before_pausing(hass, hass_admin_us
     assert found["was_playing"]["title"] == "Dune"
     assert found["was_playing"]["imdb_id"] == "tt1160419"
     assert [c["command"] for c in fake_bridge.commands if c["command"] in ("play", "pause")] == ["pause"]
-    # Nothing plays now: asking again sends nothing.
+    # Nothing is on now: asking again sends nothing.
     assert (await call(api, "couchloom_tv_pause"))["status"] == "nothing_playing"
     assert [c["command"] for c in fake_bridge.commands if c["command"] in ("play", "pause")] == ["pause"]
+
+
+async def show(entry, fake_bridge, state, *interruptions):
+    """What is on is in this state, and these interruptions hold it."""
+    fake_bridge.state["apps"][0]["media"]["state"] = fake_bridge.state["now_playing"]["state"] = state
+    fake_bridge.state.update(features=["interruption_list"], interruptions=list(interruptions))
+    await entry.runtime_data.async_refresh()
+    fake_bridge.commands.clear()
+
+
+def sent(fake_bridge):
+    """Every command the television got, without the reads."""
+    return [c for c in fake_bridge.commands if c["command"] not in ("get_state", "diagnostics")]
+
+
+@pytest.mark.parametrize("held", [[INTERRUPTION], []], ids=["interruption", "viewer"])
+@pytest.mark.parametrize("state", ["playing", "buffering", "paused"])
+async def test_pause_is_sent_whatever_paused_the_film_before(
+    hass, hass_admin_user, fake_bridge, tv, state, held
+):
+    """The voice turn has paused the film before the agent asks. Only a pause of its own makes the
+    bridge leave the film paused after the answer; one more does nothing to a film the viewer paused."""
+    await show(tv, fake_bridge, state, *held)
+    api = await assist_api(hass, hass_admin_user, "couchloom_tv_pause", "couchloom_tv_context")
+    context = await call(api, "couchloom_tv_context")
+    assert [row["owner"] for row in context["audio"]["interruptions"]] == [row["owner"] for row in held]
+    # The whole result, as the agent receives it from the tool.
+    assert await call(api, "couchloom_tv_pause") == {
+        "status": "paused",
+        "tv": "Living room TV",
+        "was_playing": context["now_playing"],
+    }
+    assert (context["now_playing"]["title"], context["now_playing"]["state"]) == ("Dune", state)
+    assert sent(fake_bridge) == [{"command": "pause", "app": "stremio"}]
+
+
+async def test_a_loaded_title_that_is_idle_is_nothing_to_pause(hass, hass_admin_user, fake_bridge, tv):
+    await show(tv, fake_bridge, "idle", INTERRUPTION)
+    api = await assist_api(hass, hass_admin_user, "couchloom_tv_pause")
+    found = await call(api, "couchloom_tv_pause")
+    assert (found["status"], found["was_playing"]["state"]) == ("nothing_playing", "idle")
+    assert sent(fake_bridge) == []
+
+
+@pytest.mark.parametrize(
+    ("script", "arguments", "status"),
+    [("couchloom_tv_pause", {}, "paused"), ("couchloom_tv_playback", {"command": "pause"}, "ok")],
+)
+@pytest.mark.parametrize("app_id", ["vacuumtube", "flimmer"])
+async def test_a_pause_reaches_an_application_that_offers_none_while_paused(
+    hass, hass_admin_user, fake_bridge, tv, script, arguments, status, app_id
+):
+    """VacuumTube and Flimmer offer `pause` only while they play and refuse it otherwise. The bridge
+    has already noted the viewer's pause by then."""
+    video = dune()["media"] | {"state": "paused"}
+    loaded = {"running": True, "control_available": True, "capabilities": ["focus", "play", "stop"]}
+    shown = playing(app(app_id, **loaded, media=video))
+    fake_bridge.state.update(shown, features=["interruption_list"], interruptions=[INTERRUPTION])
+    fake_bridge.results["pause"] = Failure("unsupported")
+    await tv.runtime_data.async_refresh()
+    fake_bridge.commands.clear()
+    api = await assist_api(hass, hass_admin_user, script)
+    assert (await call(api, script, **arguments))["status"] == status
+    assert sent(fake_bridge) == [{"command": "pause", "app": app_id}]
 
 
 async def until_answered(hass, asking):
@@ -412,7 +477,7 @@ async def test_two_calls_at_once_both_get_a_real_answer(
     assert [answer["status"] for answer in found] == ["paused", "paused"]
     # The same tool, twice, for the same television.
     found = await asyncio.gather(*(call(api, "couchloom_tv_pause", area="Bedroom") for _ in range(2)))
-    assert [answer.get("status") for answer in found] == ["nothing_playing"] * 2
+    assert [answer.get("status") for answer in found] == ["paused"] * 2
 
 
 async def test_general_question_tools_do_nothing_on_the_tv(hass, hass_admin_user, fake_bridge, tv):
