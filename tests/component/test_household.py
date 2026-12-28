@@ -170,8 +170,9 @@ async def test_household_commands(hass, hass_admin_user, fake_bridge, tv, name, 
 
 async def test_an_overlay_key_that_cannot_be_one_is_refused(hass, hass_admin_user, fake_bridge, tv):
     api = await assist_api(hass, hass_admin_user, "couchloom_overlay")
-    found = await call(api, "couchloom_overlay", command="dismiss", key="The camera")
-    assert (found["status"], found["code"]) == ("error", "invalid_key")
+    for key in ("The camera", "camera\n", "", None):
+        found = await call(api, "couchloom_overlay", command="dismiss", key=key)
+        assert (found["status"], found["code"]) == ("error", "invalid_key")
     assert fake_bridge.commands == []
 
 

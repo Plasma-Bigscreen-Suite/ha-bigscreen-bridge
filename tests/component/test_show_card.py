@@ -285,6 +285,54 @@ async def test_answer_script_shows_paragraphs_steps_and_lists(hass, hass_admin_u
     assert fake_bridge.commands[-1]["content"]["items"] == [{"label": "One"}, {"label": "Two"}]
 
 
+@pytest.mark.parametrize(
+    ("answer", "pages", "presentation"),
+    [
+        ({"layout": "steps", "items": [{"label": f"Step {n}"} for n in range(12)]}, 2, "interactive"),
+        ({"text": "word " * 300}, 3, "interactive"),
+        ({"layout": "steps", "items": [{"label": f"Step {n}"} for n in range(6)]}, 1, "passive"),
+        ({"text": "word " * 100}, 1, "passive"),
+    ],
+    ids=["12 steps", "1500 characters", "6 steps", "500 characters"],
+)
+async def test_an_answer_of_several_pages_takes_the_remote(
+    hass, hass_admin_user, fake_bridge, tv, answer, pages, presentation
+):
+    """A passive card shows its first page only."""
+    api = await assist_api(hass, hass_admin_user, "couchloom_show_answer")
+    found = await call(api, "couchloom_show_answer", title="T", **answer)
+    assert (found["status"], found["pages"]) == ("shown", pages)
+    assert fake_bridge.commands[-1]["presentation"] == presentation
+
+
+@pytest.mark.parametrize(
+    ("answer", "code"),
+    [
+        ({}, "empty_answer"),
+        ({"text": " \n "}, "empty_answer"),
+        ({"items": []}, "empty_answer"),
+        ({"title": "", "text": "Hello"}, "empty_answer"),
+        ({"items": [{"label": "One"}, {"detail": "no label"}]}, "empty_answer"),
+        ({"items": ["One"]}, "empty_answer"),
+        ({"text": "One\tTwo"}, "invalid_text"),
+        ({"title": "One\nTwo", "text": "Hello"}, "invalid_text"),
+        ({"items": [{"label": "One\nTwo"}]}, "invalid_text"),
+        ({"layout": "list", "items": [{"label": "One", "detail": "a\tb"}]}, "invalid_text"),
+        ({"text": "A bell \x07", "items": [{"label": "One"}]}, "invalid_text"),
+        ({"text": "One\x9b"}, "invalid_text"),
+        ({"text": "Hello", "layout": "chart"}, "invalid_layout"),
+        ({"text": "Hello", "layout": ["text"]}, "invalid_layout"),
+    ],
+)
+async def test_an_answer_that_cannot_be_shown_is_an_error_status(
+    hass, hass_admin_user, fake_bridge, tv, answer, code
+):
+    api = await assist_api(hass, hass_admin_user, "couchloom_show_answer")
+    found = await call(api, "couchloom_show_answer", **{"title": "T", **answer})
+    assert found == {"status": "error", "code": code}
+    assert fake_bridge.commands == []
+
+
 async def test_now_playing_and_audio_scripts(hass, hass_admin_user, fake_bridge, tv):
     api = await assist_api(hass, hass_admin_user, "couchloom_now_playing_card", "couchloom_audio_diagnostics")
     assert (await call(api, "couchloom_now_playing_card"))["status"] == "shown"
@@ -313,10 +361,42 @@ async def test_climate_script_reads_both_zones_and_sends_a_comparison(hass, hass
         {"label": "Mode", "values": ["Heat", "Heat cool"]},
     ]
     assert found["rows"] == content["items"]
-    hass.states.async_remove("climate.downstairs")
-    await call(api, "couchloom_climate_card")
-    items = fake_bridge.commands[-1]["content"]["items"]
-    assert [item["values"][1] for item in items] == ["Unknown"] * 3
+
+
+@pytest.mark.parametrize(
+    ("upstairs", "downstairs", "code", "missing"),
+    [
+        (None, None, "not_configured", ["Upstairs", "Downstairs"]),
+        ("heat", None, "not_configured", ["Downstairs"]),
+        ("unavailable", None, "not_configured", ["Upstairs", "Downstairs"]),
+        ("heat", "unavailable", "zone_unavailable", ["Downstairs"]),
+        ("unknown", "unknown", "zone_unavailable", ["Upstairs", "Downstairs"]),
+    ],
+)
+async def test_climate_zones_without_values_show_no_card(
+    hass, hass_admin_user, fake_bridge, tv, upstairs, downstairs, code, missing
+):
+    """Not filled in yet, or not reporting: a card of "Unknown" would help nobody."""
+    for zone, state in (("upstairs", upstairs), ("downstairs", downstairs)):
+        if state:
+            hass.states.async_set(f"climate.{zone}", state, {"temperature": 70})
+    api = await assist_api(hass, hass_admin_user, "couchloom_climate_card")
+    found = await call(api, "couchloom_climate_card")
+    assert (found["status"], found["code"], found["missing"]) == ("unavailable", code, missing)
+    # What the other zone says is still there to be said aloud.
+    assert found["rows"][2]["values"][0] == ("Heat" if upstairs == "heat" else "Unknown")
+    assert fake_bridge.commands == []
+
+
+async def test_the_climate_script_as_it_comes_shows_no_card(
+    hass, hass_admin_user, fake_bridge, tv, monkeypatch
+):
+    for part in [part for part in OWN if part.startswith("climate.")]:
+        monkeypatch.setitem(OWN, part, part)
+    api = await assist_api(hass, hass_admin_user, "couchloom_climate_card")
+    found = await call(api, "couchloom_climate_card")
+    assert (found["status"], found["code"]) == ("unavailable", "not_configured")
+    assert fake_bridge.commands == []
 
 
 async def test_camera_script_opens_the_fullscreen_camera(
@@ -407,9 +487,15 @@ async def test_numbers_are_shown_as_text_by_the_scripts(hass, hass_admin_user, f
     assert fake_bridge.commands[-1]["content"]["items"] == [{"text": "1980"}]
 
 
+def zones_report(hass):
+    for zone in ("upstairs", "downstairs"):
+        hass.states.async_set(f"climate.{zone}", "heat", {"current_temperature": 68, "temperature": 70})
+
+
 async def test_climate_zones_named_by_a_number(hass, hass_admin_user, fake_bridge, tv, monkeypatch):
     monkeypatch.setitem(OWN, "Upstairs: climate", "1: climate")
     monkeypatch.setitem(OWN, "Downstairs: climate", "2: climate")
+    zones_report(hass)
     api = await assist_api(hass, hass_admin_user, "couchloom_climate_card")
     found = await call(api, "couchloom_climate_card")
     assert found["status"] == "shown"
@@ -440,12 +526,13 @@ async def test_camera_script_ignores_a_camera_list_from_the_caller(
 async def test_climate_script_ignores_zones_from_the_caller(hass, hass_admin_user, fake_bridge, tv):
     hass.states.async_set("lock.front_door", "unlocked")
     hass.states.async_set("alarm_control_panel.home", "disarmed", {"temperature": 1234})
+    zones_report(hass)
     api = await assist_api(hass, hass_admin_user, "couchloom_climate_card")
     zones = {"A": "lock.front_door", "B": "alarm_control_panel.home"}
     rows = [{"label": "Mode", "values": ["forged"]}]
     found = await call(api, "couchloom_climate_card", zones=zones, rows=rows, card={"status": "forged"})
     assert (found["status"], found["zones"]) == ("shown", ["Upstairs", "Downstairs"])
-    assert [row["values"] for row in found["rows"]] == [["Unknown", "Unknown"]] * 3
+    assert [row["values"] for row in found["rows"]] == [["68°"] * 2, ["70°"] * 2, ["Heat"] * 2]
     said = json.dumps([found, fake_bridge.commands]).lower()
     assert not [word for word in ("unlocked", "disarmed", "1234", "forged") if word in said]
 

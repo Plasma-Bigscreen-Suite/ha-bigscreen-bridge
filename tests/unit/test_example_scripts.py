@@ -20,6 +20,7 @@ SCRIPTS = yaml.safe_load((Path(__file__).parents[2] / "examples" / "scripts.yaml
 # same name is no function, so it can only make the script fail.
 GLOBALS = {
     "dict",
+    "expand",
     "has_value",
     "integration_entities",
     "is_number",
@@ -48,7 +49,7 @@ ACTED_ON = {
 JINJA = Environment()
 # Home Assistant's filters and tests; no argument can stand in for one.
 JINJA.filters.update(dict.fromkeys(("bitwise_and", "device_entities", "device_id"), str))
-JINJA.tests.update(dict.fromkeys(("is_state", "is_state_attr", "match"), bool))
+JINJA.tests.update(dict.fromkeys(("is_state", "is_state_attr", "match", "search"), bool))
 
 
 def templates(value):
@@ -252,6 +253,11 @@ def test_the_check_finds_what_a_caller_could_steer(steps, found):
 @pytest.mark.parametrize("name", SCRIPTS)
 def test_a_second_call_is_never_dropped(name):
     assert SCRIPTS[name]["mode"] == ("parallel" if name == "couchloom_tv_context" else "queued")
+
+
+@pytest.mark.parametrize("name", SCRIPTS)
+def test_no_script_leaves_what_was_on_or_said_in_a_trace(name):
+    assert SCRIPTS[name]["trace"] == {"stored_traces": 0}
 
 
 def test_what_the_owner_fills_in_cannot_exist_by_chance():

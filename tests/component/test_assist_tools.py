@@ -269,7 +269,7 @@ def buffering(app_id):
 @pytest.mark.parametrize(
     ("shown", "status", "state"),
     [
-        # Already paused, and the bridge never holds this music, so it stays paused.
+        # Already paused, and nothing here can pause it again.
         (without_pause("couchside", "paused"), "nothing_playing", "paused"),
         (without_pause("couchside", "playing"), "error", "playing"),
         # May be held by an interruption and play on: that has to be said.
@@ -295,8 +295,10 @@ async def test_a_player_that_cannot_pause_is_an_answer_with_what_is_on(
     context = await call(api, "couchloom_tv_context")
     assert (context["now_playing"]["title"], context["now_playing"]["state"]) == ("Mine", state)
     found = await call(api, script, **ARGUMENTS[script])
-    code = {"code": "pause_unsupported"} if status == "error" else {}
-    assert found == {"status": status, **code, "tv": "Living room TV", "was_playing": context["now_playing"]}
+    more = {"code": "pause_unsupported"} if status == "error" else {}
+    if script == "couchloom_tv_playback":
+        more["state"] = state  # as in every other answer of this script
+    assert found == {"status": status, **more, "tv": "Living room TV", "was_playing": context["now_playing"]}
     assert sent(fake_bridge) == []
 
 
@@ -307,7 +309,50 @@ async def test_pause_with_nothing_on_is_an_answer(hass, hass_admin_user, fake_br
     fake_bridge.commands.clear()
     api = await assist_api(hass, hass_admin_user, script)
     found = await call(api, script, **ARGUMENTS[script])
-    assert found == {"status": "nothing_playing", "tv": "Living room TV", "was_playing": None}
+    more = {"state": "idle"} if script == "couchloom_tv_playback" else {}
+    assert found == {"status": "nothing_playing", "tv": "Living room TV", "was_playing": None, **more}
+    assert sent(fake_bridge) == []
+
+
+@pytest.mark.parametrize(
+    ("command", "capability"), [("play", "play"), ("stop", "stop"), ("next", None), ("previous", None)]
+)
+async def test_playback_answers_when_the_player_lacks_the_command(
+    hass, hass_admin_user, fake_bridge, tv, command, capability
+):
+    offered = [c for c in ("play", "pause", "stop") if c != capability]
+    fake_bridge.state["apps"][0]["capabilities"] = offered
+    await show(tv, fake_bridge, "paused")
+    api = await assist_api(hass, hass_admin_user, "couchloom_tv_playback", "couchloom_tv_context")
+    context = await call(api, "couchloom_tv_context")
+    found = await call(api, "couchloom_tv_playback", command=command)
+    assert found == {
+        "status": "error",
+        "code": f"{command}_unsupported",
+        "tv": "Living room TV",
+        "was_playing": context["now_playing"],
+        "state": "paused",
+    }
+    await push(hass, fake_bridge, tv, **{**playing(app("stremio", running=True)), "now_playing": None})
+    found = await call(api, "couchloom_tv_playback", command=command)
+    assert (found["status"], found["state"]) == ("nothing_playing", "idle")
+    assert sent(fake_bridge) == []
+
+
+@pytest.mark.parametrize("command", ["resume", "", None, ["play"]])
+async def test_a_playback_command_that_is_none_sends_nothing(hass, hass_admin_user, fake_bridge, tv, command):
+    api = await assist_api(hass, hass_admin_user, "couchloom_tv_playback")
+    found = await call(api, "couchloom_tv_playback", command=command)
+    assert (found["status"], found["code"]) == ("error", "invalid_command")
+    assert sent(fake_bridge) == []
+
+
+async def test_a_title_that_cannot_be_moved_in_is_an_answer(hass, hass_admin_user, fake_bridge, tv):
+    fake_bridge.state["apps"][0]["capabilities"] = ["play", "pause", "stop"]
+    await show(tv, fake_bridge, "playing")
+    api = await assist_api(hass, hass_admin_user, "couchloom_tv_seek")
+    found = await call(api, "couchloom_tv_seek", position=90)
+    assert found == {"status": "error", "code": "seek_unsupported", "tv": "Living room TV"}
     assert sent(fake_bridge) == []
 
 
@@ -502,6 +547,10 @@ async def test_the_next_track_is_only_requested_whatever_the_caller_says(hass, h
 
     hass.services.async_register("media_player", "media_next_track", record)
     api = await assist_api(hass, hass_admin_user, "couchloom_tv_playback")
+    # A player that has a next track, as Couchside's does with Music Assistant.
+    shown = hass.states.get(entity_id(hass, "media_player", "active"))
+    more = {"supported_features": shown.attributes["supported_features"] | 32}
+    hass.states.async_set(shown.entity_id, shown.state, {**shown.attributes, **more})
     found = await call(api, "couchloom_tv_playback", command="next", wait={"completed": True}, done=True)
     assert (found["status"], found["state"], len(calls)) == ("requested", "playing", 1)
 

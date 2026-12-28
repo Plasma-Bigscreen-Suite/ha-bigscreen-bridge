@@ -16,6 +16,11 @@
 # the default, `single`, would answer the second one with nothing. Home Assistant lets ten calls of one
 # script run or wait (`max`); the next one gets an empty answer, `{}`, and is not carried out.
 #
+# Every script has `stored_traces: 0`. Home Assistant keeps the last five runs of a script as traces and
+# writes them to disk, and these would hold what was on, what was asked and answered, names and
+# references. To look into a script of yours, take `trace:` out for as long as you need them.
+# docs/couchloom.md says where else this goes.
+#
 # couchloom_show_answer needs Home Assistant 2025.7 or newer (the `fields` and `multiple` of its
 # object selector); the integration itself runs on older versions.
 
@@ -26,6 +31,8 @@ couchloom_tv_context:
     Reads what the TV is showing and playing right now, and who holds its sound. Changes nothing.
     Use it before answering a question about what is on, and before pausing when the answer
     depends on what was playing.
+  trace:
+    stored_traces: 0
   fields:
     area:
       name: Room
@@ -46,6 +53,8 @@ couchloom_tv_pause:
     Pauses what is on the TV and returns what it was (title, IMDb id, episode, artist or channel).
     Use it for every request to pause, alone or with a question, also when the TV already says
     paused: only then does it stay paused after your answer. It never resumes.
+  trace:
+    stored_traces: 0
   fields:
     area:
       name: Room
@@ -84,8 +93,8 @@ couchloom_tv_pause:
         - stop: ""
           response_variable: result
     # 1 is MediaPlayerEntityFeature.PAUSE. Without it Home Assistant refuses the pause, so nothing is
-    # sent. Paused music in Couchside is `nothing_playing`: the TV never resumes it by itself, so it
-    # stays paused. Anything else might play on, and that is an error the agent has to tell.
+    # sent. Paused music in Couchside is `nothing_playing`, as nothing here could pause it again.
+    # Anything else is an error the agent has to tell.
     - if: "{{ not (state_attr(player, 'supported_features') or 0) | bitwise_and(1) }}"
       then:
         - variables:
@@ -130,6 +139,8 @@ couchloom_tv_launch:
   description: >-
     Opens or brings to the front one of the TV's applications: Couchside (music), Stremio (films
     and series), Flimmer (live channels) or VacuumTube (YouTube). It does not play anything.
+  trace:
+    stored_traces: 0
   fields:
     application:
       name: Application
@@ -172,6 +183,8 @@ couchloom_tv_volume:
   description: >-
     Reads or sets the TV's volume in percent and returns the volume read back. Give percent for an
     exact volume, or change for a step of five points up or down. Give neither to only read it.
+  trace:
+    stored_traces: 0
   fields:
     percent:
       name: Percent
@@ -261,6 +274,8 @@ couchloom_tv_mute:
   description: >-
     Mutes the TV's sound or turns it back on, and returns whether it is muted now. It does not
     pause playback and does not change the volume.
+  trace:
+    stored_traces: 0
   fields:
     mute:
       name: Mute
@@ -316,6 +331,8 @@ couchloom_tv_display:
   description: >-
     Turns the TV's screen on or off and returns whether it is on. Screen off is not power off: the
     TV keeps running, and what plays may keep playing.
+  trace:
+    stored_traces: 0
   fields:
     display:
       name: Display
@@ -396,6 +413,8 @@ couchloom_tv_playback:
   description: >-
     Resumes, pauses or stops what the TV plays, or goes to the next or previous track (music
     only). Returns the state read back. For a request to pause, use the pause tool instead.
+  trace:
+    stored_traces: 0
   fields:
     command:
       name: Command
@@ -410,6 +429,12 @@ couchloom_tv_playback:
       selector:
         area: {}
   sequence:
+    - if: "{{ command | string not in ['play', 'pause', 'stop', 'next', 'previous'] }}"
+      then:
+        - variables:
+            result: "{{ {'status': 'error', 'code': 'invalid_command'} }}"
+        - stop: ""
+          response_variable: result
     - action: bigscreen_bridge.get_context
       data: "{{ {'area_id': area} if area is defined else {} }}"
       response_variable: tv
@@ -432,18 +457,23 @@ couchloom_tv_playback:
             result: "{{ {'status': 'error', 'code': 'player_not_found', 'tv': tv.tv} }}"
         - stop: ""
           response_variable: result
-    # 1 is MediaPlayerEntityFeature.PAUSE. Without it Home Assistant refuses the pause, so nothing is
-    # sent. Paused music in Couchside is `nothing_playing`: the TV never resumes it by itself, so it
-    # stays paused. Anything else might play on, and that is an error the agent has to tell.
-    - if: "{{ command == 'pause' and not (state_attr(player, 'supported_features') or 0) | bitwise_and(1) }}"
+    # The numbers are MediaPlayerEntityFeature.PLAY, PAUSE, STOP, NEXT_TRACK and PREVIOUS_TRACK.
+    # Without it Home Assistant refuses the command, so nothing is sent. Paused music in Couchside is
+    # `nothing_playing` for a pause, as in couchloom_tv_pause.
+    - if: >-
+        {{ not (state_attr(player, 'supported_features') or 0) | bitwise_and(
+           {'play': 16384, 'pause': 1, 'stop': 4096, 'next': 32, 'previous': 16}[command]) }}
       then:
         - variables:
             result: >-
               {% set now = tv.now_playing %}
-              {% if not now or now.state == 'idle' or (now.app == 'couchside' and now.state == 'paused') %}
-              {{ {'status': 'nothing_playing', 'tv': tv.tv, 'was_playing': now} }}
+              {% if not now or now.state == 'idle' or (
+                 command == 'pause' and now.app == 'couchside' and now.state == 'paused') %}
+              {{ {'status': 'nothing_playing', 'tv': tv.tv, 'was_playing': now,
+                  'state': now.state if now else 'idle'} }}
               {% else %}
-              {{ {'status': 'error', 'code': 'pause_unsupported', 'tv': tv.tv, 'was_playing': now} }}
+              {{ {'status': 'error', 'code': command ~ '_unsupported', 'tv': tv.tv, 'was_playing': now,
+                  'state': now.state} }}
               {% endif %}
         - stop: ""
           response_variable: result
@@ -484,6 +514,8 @@ couchloom_tv_seek:
   description: >-
     Moves what the TV plays to a time. Give position for a time from the start, or offset to go
     forward or back (negative) from now, both in seconds. Returns the position it asked for.
+  trace:
+    stored_traces: 0
   fields:
     position:
       name: Position
@@ -543,6 +575,13 @@ couchloom_tv_seek:
             result: "{{ {'status': 'error', 'code': 'position_unknown', 'tv': tv.tv} }}"
         - stop: ""
           response_variable: result
+    # 2 is MediaPlayerEntityFeature.SEEK: a live channel, for one, has no position to go to.
+    - if: "{{ not (state_attr(player, 'supported_features') or 0) | bitwise_and(2) }}"
+      then:
+        - variables:
+            result: "{{ {'status': 'error', 'code': 'seek_unsupported', 'tv': tv.tv} }}"
+        - stop: ""
+          response_variable: result
     - action: media_player.media_seek
       target:
         entity_id: "{{ player }}"
@@ -560,6 +599,8 @@ couchloom_show_answer:
     Shows an answer as a card on the TV. Use it only for answers longer than three sentences or
     when asked to show it, and say a one-sentence summary aloud. Plain text only. Use steps for
     instructions and list for a list, both with items.
+  trace:
+    stored_traces: 0
   fields:
     title:
       name: Title
@@ -601,6 +642,12 @@ couchloom_show_answer:
       selector:
         area: {}
   sequence:
+    - if: "{{ layout is defined and layout | string not in ['text', 'steps', 'list', '', 'None'] }}"
+      then:
+        - variables:
+            result: "{{ {'status': 'error', 'code': 'invalid_layout'} }}"
+        - stop: ""
+          response_variable: result
     # Text is wrapped to what a row of the layout takes and an item is cut to it; 24 rows at most.
     - variables:
         rows: >-
@@ -629,8 +676,27 @@ couchloom_show_answer:
              if items is defined and items and words | trim else {} %}
           {{ dict({'layout': layout | default('text', true), 'title': title | string | truncate(200, false, '...', 0),
                    'items': rows[:24]}, **summary) }}
+    # What a card does not take: no title or row, a row without text, and control characters, such as
+    # a tab, or a line break within a title or an item. Said here, where the agent gets it as an answer.
+    - variables:
+        problem: >-
+          {% set ns = namespace(texts=[card.title], more=[card.summary | default('')]) %}
+          {% for row in card['items'] %}
+          {% set ns.texts = ns.texts + [row.text | default(row.label)] %}
+          {% set ns.more = ns.more + [row.detail | default('')] %}
+          {% endfor %}
+          {{ 'empty_answer' if ns.texts | length == 1 or ns.texts | map('trim') | reject | list
+             else 'invalid_text' if (ns.texts + ns.more) | join is search('[\x00-\x1f\x7f-\x9f]')
+             else 'none' }}
+    - if: "{{ problem != 'none' }}"
+      then:
+        - variables:
+            result: "{{ {'status': 'error', 'code': problem} }}"
+        - stop: ""
+          response_variable: result
+    # `auto`: with more than one page the card takes the remote, so that they can be turned.
     - action: bigscreen_bridge.show_card
-      data: "{{ dict({'card': card}, **({'area_id': area} if area is defined else {})) }}"
+      data: "{{ dict({'card': card, 'presentation': 'auto'}, **({'area_id': area} if area is defined else {})) }}"
       response_variable: result
     - variables:
         result: "{{ dict(result, truncated=true) if rows | length > 24 else result }}"
@@ -643,6 +709,8 @@ couchloom_now_playing_card:
   description: >-
     Shows a card on the TV with what is playing: title, artist or episode, position and state.
     Use it when asked to show what is playing. To only answer the question, use the context tool.
+  trace:
+    stored_traces: 0
   fields:
     area:
       name: Room
@@ -663,6 +731,8 @@ couchloom_audio_diagnostics:
     Reads who holds the TV's sound and shows it as a card on the TV. Use it for questions about
     missing sound, passthrough or the receiver. A value that is null was not measured: say that it
     is unknown.
+  trace:
+    stored_traces: 0
   fields:
     area:
       name: Room
@@ -692,6 +762,8 @@ couchloom_climate_card:
   description: >-
     Reads the climate zones and shows them side by side on the TV: measured temperature, target
     and mode. Use it when asked to show or compare the zones. It changes nothing.
+  trace:
+    stored_traces: 0
   fields:
     area:
       name: Room
@@ -721,6 +793,23 @@ couchloom_climate_card:
           {% endfor %}
           {{ [{'label': 'Measured', 'values': ns.measured}, {'label': 'Target', 'values': ns.target},
               {'label': 'Mode', 'values': ns.mode}] }}
+    # No card for a zone that is not filled in or does not report.
+    - variables:
+        missing: >-
+          {% set ns = namespace(absent=false, names=[]) %}
+          {% for name, zone in zones.items() if not has_value(zone | string) %}
+          {% set ns.names = ns.names + [name | string] %}
+          {% set ns.absent = ns.absent or expand(zone | string) | length == 0 %}
+          {% endfor %}
+          {{ {'code': 'not_configured' if ns.absent else 'zone_unavailable', 'names': ns.names} }}
+    - if: "{{ missing.names | length > 0 }}"
+      then:
+        - variables:
+            result: >-
+              {{ {'status': 'unavailable', 'code': missing.code, 'missing': missing.names,
+                  'zones': zones.keys() | map('string') | list, 'rows': rows} }}
+        - stop: ""
+          response_variable: result
     - action: bigscreen_bridge.show_card
       data: >-
         {{ dict({'card': {'layout': 'comparison', 'title': 'Climate',
@@ -738,6 +827,8 @@ couchloom_show_camera:
   description: >-
     Opens one of the approved cameras fullscreen on the TV. Use it only when asked to see a camera.
     Only the cameras in the list can be shown.
+  trace:
+    stored_traces: 0
   fields:
     camera:
       name: Camera
@@ -805,8 +896,6 @@ couchloom_find_media:
     each with a reference to play it. Plays nothing; a YouTube lookup opens the search on the TV. An
     episode needs title, season and episode. One lookup at a time: a new one ends the last one's
     references.
-  # Home Assistant writes traces to disk, and these would hold references. docs/couchloom.md says
-  # where else references go.
   trace:
     stored_traces: 0
   fields:
@@ -871,8 +960,6 @@ couchloom_play_result:
     Plays one result of the latest lookup by its reference, once. Only the status "playing" means
     that it plays. selection_required means the person must choose a stream on the TV. Never call it
     again for the same result.
-  # Home Assistant writes traces to disk, and these would hold references. docs/couchloom.md says
-  # where else references go.
   trace:
     stored_traces: 0
   fields:
@@ -907,8 +994,6 @@ couchloom_show_results:
   description: >-
     Shows the results of the latest lookup as a numbered list on the TV, in the order they were
     returned, so the person can choose one with the remote.
-  # Home Assistant writes traces to disk, and these would hold references. docs/couchloom.md says
-  # where else references go.
   trace:
     stored_traces: 0
   fields:
@@ -939,6 +1024,8 @@ couchloom_live:
     Reads weather alerts, the weather radar, news headlines, scores or travel times from the sources
     the owner chose, and shows them on the TV when asked to. With not_configured, say which option is
     missing and make nothing up. as_of says how old it is.
+  trace:
+    stored_traces: 0
   fields:
     kind:
       name: Kind
@@ -972,6 +1059,8 @@ couchloom_ambient:
   description: >-
     Starts or stops Ambient, the TV's screensaver with photos and a clock. It is not the display:
     the screen stays on.
+  trace:
+    stored_traces: 0
   fields:
     command:
       name: Command
@@ -1013,6 +1102,8 @@ couchloom_overlay:
   description: >-
     Dismisses, enlarges or shrinks what Glance shows over the TV's picture, such as a card or a
     camera. Leave the key out for what is on screen now.
+  trace:
+    stored_traces: 0
   fields:
     command:
       name: Command
@@ -1032,7 +1123,8 @@ couchloom_overlay:
       selector:
         area: {}
   sequence:
-    - if: "{{ key is defined and key is not match('^[a-z0-9_.-]{1,64}$') }}"
+    # Not `$`, which also matches before a line break at the end.
+    - if: '{{ key is defined and key | string is not match("[a-z0-9_.-]{1,64}\\Z") }}'
       then:
         - variables:
             result: "{{ {'status': 'error', 'code': 'invalid_key'} }}"
@@ -1049,7 +1141,7 @@ couchloom_overlay:
         bigscreen_bridge.{{ {'dismiss': 'dismiss_overlay', 'expand': 'expand_overlay',
                               'minimize': 'minimize_overlay'}[command] }}
       data: >-
-        {{ dict({'key': key} if key is defined else {},
+        {{ dict({'key': key | string} if key is defined else {},
                 **({'area_id': area} if area is defined else {})) }}
       response_variable: done
     # What the TV was told is not what it does: `requested` is the most that is known.
@@ -1069,6 +1161,8 @@ couchloom_dashboard:
   description: >-
     Opens one of the approved dashboards fullscreen on the TV. Use it only when asked to see a
     dashboard. Only the dashboards in the list can be shown.
+  trace:
+    stored_traces: 0
   fields:
     dashboard:
       name: Dashboard
@@ -1127,6 +1221,8 @@ couchloom_backlight:
   description: >-
     Sets the lights behind the TV that follow its picture (HyperHDR): video for screen sync, an
     effect by name, or off. Not for lights that follow the music.
+  trace:
+    stored_traces: 0
   fields:
     setting:
       name: Setting
@@ -1227,6 +1323,8 @@ couchloom_music_lights:
   description: >-
     Turns the lights that react to music (LedFx) on or off, or gives them an effect by name. Not for
     the lights that follow the TV's picture.
+  trace:
+    stored_traces: 0
   fields:
     setting:
       name: Setting
@@ -1319,6 +1417,8 @@ couchloom_cast:
   description: >-
     Controls what a phone or browser casts to the TV with Couchloom Cast: stop, play, pause, next or
     previous. It cannot cast anything itself.
+  trace:
+    stored_traces: 0
   fields:
     command:
       name: Command
