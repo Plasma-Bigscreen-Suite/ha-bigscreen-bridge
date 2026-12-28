@@ -423,7 +423,9 @@ SHOW_CARD = vol.All(
             vol.Optional("card"): cards.CARD,
             vol.Optional("builtin"): vol.In(["now_playing", "audio_diagnostics", "media_results"]),
             vol.Optional("result_set"): cards.REF,
-            **{key: SHOW_OPTIONS[key] for key in ("presentation", "position", "duration", "key")},
+            **{key: SHOW_OPTIONS[key] for key in ("position", "duration", "key")},
+            # `auto`: passive while the card fits one page. A passive card shows its first page only.
+            vol.Optional("presentation"): vol.In(["auto", "passive", "interactive", "fullscreen"]),
         }
     ),
     _one_card,
@@ -497,7 +499,8 @@ async def _live_summary(hass, coordinator, call):
 
 async def _show_card(hass, coordinator, call):
     data = call.data
-    default = "interactive" if data.get("builtin") == "media_results" else "passive"
+    choice = data.get("builtin") == "media_results"
+    presentation = data.get("presentation", "interactive" if choice else "passive")
     try:
         if "card" in data:
             card = data["card"]
@@ -508,11 +511,14 @@ async def _show_card(hass, coordinator, call):
         if code := cards.supported(coordinator.data, card["layout"]):
             raise cards.Refused(code)
         content = cards.encode(card)
+        if presentation == "auto":
+            presentation = "interactive" if cards.pages(card) > 1 else "passive"
         request = {
             "content": content,
-            "presentation": data.get("presentation", default),
-            # Until dismissed would outlive the references on the card.
-            "duration": data.get("duration", 30) or card.get("expires", 0),
+            "presentation": presentation,
+            # 0 is until dismissed, which would outlive references on the card: then as long as they
+            # work. That is the default for results, as choosing one takes time.
+            "duration": data.get("duration", 0 if choice else 30) or card.get("expires", 0),
             "key": data.get("key", "couchloom"),
             **({"position": data["position"]} if "position" in data else {}),
         }

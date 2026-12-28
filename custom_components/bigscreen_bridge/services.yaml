@@ -506,7 +506,7 @@ show_card:
       example: "passive"
       selector:
         select:
-          options: ["passive", "interactive", "fullscreen"]
+          options: ["auto", "passive", "interactive", "fullscreen"]
     position:
       example: "top_right"
       selector:

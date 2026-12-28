@@ -928,7 +928,7 @@
         },
         "presentation": {
           "name": "Presentation",
-          "description": "Passive takes no keys (default). Interactive and fullscreen take the remote; the results of a lookup are interactive by default."
+          "description": "Passive takes no keys and shows the first page only (default). Interactive and fullscreen take the remote; the results of a lookup are interactive by default. Auto is interactive for a card with more than one page, else passive."
         },
         "position": {
           "name": "Position",
@@ -936,7 +936,7 @@
         },
         "duration": {
           "name": "Duration",
-          "description": "Seconds on screen (default 30); 0 keeps it until dismissed."
+          "description": "Seconds on screen (default 30); 0 keeps it until dismissed, or until its results can no longer be chosen, which is the default for the results of a lookup."
         },
         "key": {
           "name": "Key",

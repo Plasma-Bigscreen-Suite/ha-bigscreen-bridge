@@ -79,6 +79,43 @@ async def test_a_card_with_references_goes_when_they_expire(hass, fake_bridge, t
     assert fake_bridge.commands[-1]["duration"] == 0
 
 
+async def test_the_results_card_lives_as_long_as_its_references(hass, fake_bridge, tv, monkeypatch):
+    """A person has to read or hear the results before choosing one."""
+    now = [1000.0]
+    references = store(hass)
+    monkeypatch.setattr(references, "_clock", lambda: now[0])
+    result_set, _ = references.issue(
+        tv.entry_id, None, [Target("stremio", "movie", "tt1160419", "Dune", "movie", {})]
+    )
+    for passed in (0, 100, 294):
+        now[0] = 1000.0 + passed
+        left = references.remaining(result_set)
+        assert left == 300 - passed
+        found = await show(hass, builtin="media_results", result_set=result_set)
+        assert found["status"] == "shown"
+        sent = fake_bridge.commands[-1]
+        assert (sent["duration"], sent["content"]["expires"]) == (left, left)
+    # Whoever asks for less gets less.
+    now[0] = 1000.0
+    await show(hass, builtin="media_results", result_set=result_set, duration=10)
+    assert fake_bridge.commands[-1]["duration"] == 10
+
+
+@pytest.mark.parametrize(
+    ("layout", "rows", "pages", "presentation"),
+    [("list", 6, 1, "passive"), ("list", 7, 2, "interactive"), ("text", 2, 2, "interactive")],
+)
+async def test_auto_takes_the_remote_only_for_a_card_with_more_than_one_page(
+    hass, fake_bridge, tv, layout, rows, pages, presentation
+):
+    key = "text" if layout == "text" else "label"
+    card = {"layout": layout, "title": "T", "items": [{key: "x"}] * rows}
+    assert (await show(hass, card=card, presentation="auto"))["pages"] == pages
+    assert fake_bridge.commands[-1]["presentation"] == presentation
+    await show(hass, card=card)
+    assert fake_bridge.commands[-1]["presentation"] == "passive"
+
+
 async def refresh(entry, fake_bridge, change):
     change(fake_bridge.state)
     await entry.runtime_data.async_refresh()
