@@ -168,6 +168,15 @@ async def test_household_commands(hass, hass_admin_user, fake_bridge, tv, name, 
     assert fake_bridge.commands == [expected]
 
 
+@pytest.mark.parametrize("command", ["close", "", None, ["stop"]])
+@pytest.mark.parametrize("name", ["couchloom_ambient", "couchloom_overlay", "couchloom_cast"])
+async def test_a_command_that_is_none_sends_nothing(hass, hass_admin_user, fake_bridge, tv, name, command):
+    api = await assist_api(hass, hass_admin_user, name)
+    found = await call(api, name, command=command)
+    assert (found["status"], found["code"]) == ("error", "invalid_command")
+    assert fake_bridge.commands == []
+
+
 async def test_an_overlay_key_that_cannot_be_one_is_refused(hass, hass_admin_user, fake_bridge, tv):
     api = await assist_api(hass, hass_admin_user, "couchloom_overlay")
     for key in ("The camera", "camera\n", "", None):

@@ -59,7 +59,7 @@ measured today.
 
 | Answer | Meaning |
 | --- | --- |
-| `ok`, `paused` | read back after the request. `paused` comes from what the television says it plays, also with the display off; `display` from its Display sensor |
+| `ok`, `paused` | read back after the request, or for `play` what is on plays already and nothing was sent. `paused` comes from what the television says it plays, also with the display off; `display` from its Display sensor |
 | `nothing_playing` | the television names nothing that is on. For a pause also: only music in Couchside that is paused already and has no Music Assistant player in Home Assistant that could take the pause. Nothing was sent |
 | `requested` | sent, but not confirmed within a few seconds; do not send it again |
 | `unavailable`, `tv_offline` | Home Assistant has no connection to the television |
@@ -68,7 +68,7 @@ measured today.
 | `error`, `pause_unsupported` | what is on cannot be paused from Home Assistant now, for example a YouTube video that is still loading, or music without a Music Assistant player here; nothing was sent, and `was_playing` says what is on |
 | `error`, `play_unsupported`, `stop_unsupported`, `next_unsupported`, `previous_unsupported` | the same for the other commands of `couchloom_tv_playback`; next and previous are for music only |
 | `error`, `seek_unsupported` | what is on has no position to go to, for example a live channel; nothing was sent |
-| `error`, `invalid_command` | `couchloom_tv_playback` knows only `play`, `pause`, `stop`, `next` and `previous`; nothing was sent |
+| `error`, `invalid_command` | the script does not know this command. `couchloom_tv_playback` and `couchloom_cast` take `play`, `pause`, `stop`, `next` and `previous`, `couchloom_ambient` `start` and `stop`, `couchloom_overlay` `dismiss`, `expand` and `minimize`; nothing was sent |
 | `error`, `invalid_display` | the display can only be turned `on` or `off`; nothing was sent |
 | `error`, `camera_not_found` | the camera in the script's list does not exist in Home Assistant; nothing was sent |
 | `error`, `invalid_change` | the volume can only be changed `up` or `down`; nothing was sent |

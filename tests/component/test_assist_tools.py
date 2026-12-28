@@ -356,6 +356,30 @@ async def test_a_title_that_cannot_be_moved_in_is_an_answer(hass, hass_admin_use
     assert sent(fake_bridge) == []
 
 
+@pytest.mark.parametrize("move", [{"position": 90}, {"offset": 30}])
+async def test_with_nothing_on_there_is_nothing_to_move_in(hass, hass_admin_user, fake_bridge, tv, move):
+    await push(hass, fake_bridge, tv, **{**playing(app("stremio", running=True)), "now_playing": None})
+    api = await assist_api(hass, hass_admin_user, "couchloom_tv_seek")
+    found = await call(api, "couchloom_tv_seek", **move)
+    assert found == {
+        "status": "nothing_playing",
+        "tv": "Living room TV",
+        "was_playing": None,
+        "state": "idle",
+    }
+    assert sent(fake_bridge) == []
+
+
+async def test_play_for_what_already_plays_is_done(hass, hass_admin_user, fake_bridge, tv):
+    """Flimmer offers `play` only while it is paused."""
+    fake_bridge.state["apps"][0]["capabilities"] = ["pause", "stop"]
+    await show(tv, fake_bridge, "playing")
+    api = await assist_api(hass, hass_admin_user, "couchloom_tv_playback")
+    found = await call(api, "couchloom_tv_playback", command="play")
+    assert (found["status"], found["state"], found["was_playing"]["state"]) == ("ok", "playing", "playing")
+    assert "code" not in found and sent(fake_bridge) == []
+
+
 async def until_answered(hass, asking):
     """The answer of a tool that waits for the television, with the pauses between its reads skipped."""
     for _ in range(300):

@@ -471,6 +471,8 @@ couchloom_tv_playback:
                  command == 'pause' and now.app == 'couchside' and now.state == 'paused') %}
               {{ {'status': 'nothing_playing', 'tv': tv.tv, 'was_playing': now,
                   'state': now.state if now else 'idle'} }}
+              {% elif command == 'play' and now.state == 'playing' %}
+              {{ {'status': 'ok', 'tv': tv.tv, 'was_playing': now, 'state': now.state} }}
               {% else %}
               {{ {'status': 'error', 'code': command ~ '_unsupported', 'tv': tv.tv, 'was_playing': now,
                   'state': now.state} }}
@@ -559,6 +561,16 @@ couchloom_tv_seek:
       then:
         - variables:
             result: "{{ {'status': 'error', 'code': 'player_not_found', 'tv': tv.tv} }}"
+        - stop: ""
+          response_variable: result
+    # 2 is MediaPlayerEntityFeature.SEEK, as below.
+    - if: >-
+        {{ (not tv.now_playing or tv.now_playing.state == 'idle')
+           and not (state_attr(player, 'supported_features') or 0) | bitwise_and(2) }}
+      then:
+        - variables:
+            result: >-
+              {{ {'status': 'nothing_playing', 'tv': tv.tv, 'was_playing': tv.now_playing, 'state': 'idle'} }}
         - stop: ""
           response_variable: result
     - variables:
@@ -1075,6 +1087,12 @@ couchloom_ambient:
       selector:
         area: {}
   sequence:
+    - if: "{{ command | string not in ['start', 'stop'] }}"
+      then:
+        - variables:
+            result: "{{ {'status': 'error', 'code': 'invalid_command'} }}"
+        - stop: ""
+          response_variable: result
     - action: bigscreen_bridge.get_context
       data: "{{ {'area_id': area} if area is defined else {} }}"
       response_variable: tv
@@ -1123,6 +1141,12 @@ couchloom_overlay:
       selector:
         area: {}
   sequence:
+    - if: "{{ command | string not in ['dismiss', 'expand', 'minimize'] }}"
+      then:
+        - variables:
+            result: "{{ {'status': 'error', 'code': 'invalid_command'} }}"
+        - stop: ""
+          response_variable: result
     # Not `$`, which also matches before a line break at the end.
     - if: '{{ key is defined and key | string is not match("[a-z0-9_.-]{1,64}\\Z") }}'
       then:
@@ -1433,6 +1457,12 @@ couchloom_cast:
       selector:
         area: {}
   sequence:
+    - if: "{{ command | string not in ['stop', 'play', 'pause', 'next', 'previous'] }}"
+      then:
+        - variables:
+            result: "{{ {'status': 'error', 'code': 'invalid_command'} }}"
+        - stop: ""
+          response_variable: result
     - action: bigscreen_bridge.get_context
       data: "{{ {'area_id': area} if area is defined else {} }}"
       response_variable: tv
