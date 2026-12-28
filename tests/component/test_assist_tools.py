@@ -250,6 +250,67 @@ async def test_a_pause_reaches_an_application_that_offers_none_while_paused(
     assert sent(fake_bridge) == [{"command": "pause", "app": app_id}]
 
 
+def without_pause(app_id, state, **entry):
+    """A television whose player cannot be told to pause what is on."""
+    shown = app(app_id, running=True, capabilities=["focus"], **entry)
+    if not entry:  # only seen as a player of the desktop: the application itself says nothing
+        return playing(shown, state=state, title="Mine", source="mpris")
+    return playing(shown, title="Mine")
+
+
+def buffering(app_id):
+    media = {"state": "buffering", "title": "Mine"}
+    shown = without_pause(app_id, "buffering", control_available=True, media=media)
+    shown["apps"][0]["capabilities"].append("stop")
+    return shown
+
+
+@pytest.mark.parametrize("script", ["couchloom_tv_pause", "couchloom_tv_playback"])
+@pytest.mark.parametrize(
+    ("shown", "status", "state"),
+    [
+        # Already paused, and the bridge never holds this music, so it stays paused.
+        (without_pause("couchside", "paused"), "nothing_playing", "paused"),
+        (without_pause("couchside", "playing"), "error", "playing"),
+        # May be held by an interruption and play on: that has to be said.
+        (without_pause("vacuumtube", "paused"), "error", "paused"),
+        (buffering("vacuumtube"), "error", "buffering"),
+        (buffering("flimmer"), "error", "buffering"),
+    ],
+    ids=[
+        "music paused, no Music Assistant player",
+        "music playing, no Music Assistant player",
+        "VacuumTube paused, seen only through MPRIS",
+        "VacuumTube buffering",
+        "Flimmer buffering",
+    ],
+)
+async def test_a_player_that_cannot_pause_is_an_answer_with_what_is_on(
+    hass, hass_admin_user, fake_bridge, tv, script, shown, status, state
+):
+    fake_bridge.state.update(copy.deepcopy(shown))
+    await tv.runtime_data.async_refresh()
+    fake_bridge.commands.clear()
+    api = await assist_api(hass, hass_admin_user, script, "couchloom_tv_context")
+    context = await call(api, "couchloom_tv_context")
+    assert (context["now_playing"]["title"], context["now_playing"]["state"]) == ("Mine", state)
+    found = await call(api, script, **ARGUMENTS[script])
+    code = {"code": "pause_unsupported"} if status == "error" else {}
+    assert found == {"status": status, **code, "tv": "Living room TV", "was_playing": context["now_playing"]}
+    assert sent(fake_bridge) == []
+
+
+@pytest.mark.parametrize("script", ["couchloom_tv_pause", "couchloom_tv_playback"])
+async def test_pause_with_nothing_on_is_an_answer(hass, hass_admin_user, fake_bridge, tv, script):
+    fake_bridge.state.update(playing(app("stremio", running=True)), now_playing=None)
+    await tv.runtime_data.async_refresh()
+    fake_bridge.commands.clear()
+    api = await assist_api(hass, hass_admin_user, script)
+    found = await call(api, script, **ARGUMENTS[script])
+    assert found == {"status": "nothing_playing", "tv": "Living room TV", "was_playing": None}
+    assert sent(fake_bridge) == []
+
+
 async def until_answered(hass, asking):
     """The answer of a tool that waits for the television, with the pauses between its reads skipped."""
     for _ in range(300):

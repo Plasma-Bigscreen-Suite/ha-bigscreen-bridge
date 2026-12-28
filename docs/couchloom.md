@@ -58,11 +58,12 @@ measured today.
 | Answer | Meaning |
 | --- | --- |
 | `ok`, `paused` | read back after the request. `paused` comes from what the television says it plays, also with the display off; `display` from its Display sensor |
-| `nothing_playing` | there is nothing on the television to pause; nothing was sent |
+| `nothing_playing` | the television names nothing to pause, or only music in Couchside that is paused already; nothing was sent |
 | `requested` | sent, but not confirmed within a few seconds; do not send it again |
 | `unavailable`, `tv_offline` | Home Assistant has no connection to the television |
 | `error`, `tv_required` | the room does not name exactly one television |
 | `error`, `player_not_found` | the television's main media player is disabled in Home Assistant, or another television has the same name, so its player cannot be told apart; nothing was sent |
+| `error`, `pause_unsupported` | what is on cannot be paused from Home Assistant now, for example a YouTube video that is still loading, or music without a Music Assistant player here; nothing was sent, and `was_playing` says what is on |
 | `error`, `invalid_display` | the display can only be turned `on` or `off`; nothing was sent |
 | `error`, `camera_not_found` | the camera in the script's list does not exist in Home Assistant; nothing was sent |
 | `error`, `invalid_change` | the volume can only be changed `up` or `down`; nothing was sent |
@@ -77,10 +78,11 @@ measured today.
 The scripts take that for "not playing": after a pause they then answer `paused`.
 
 `couchloom_tv_pause` also sends the pause when the television already says `paused`. The television pauses
-by itself when a voice request begins, before the agent's tools run, and plays on after the answer unless
-it was told to pause in between. Something the viewer had paused before stays as it was. Home Assistant's
-own pause (its sentence and its tool) acts only on a player that is playing, so during a voice request it
-finds nothing to pause on this television; the prompt sends the agent to `couchloom_tv_pause`.
+a video by itself when a voice request begins, before the agent's tools run, and plays it on after the
+answer unless it was told to pause in between. Something the viewer had paused before stays as it was. Home
+Assistant's own pause (its sentence and its tool) acts only on a player that is playing, so during a voice
+request it does not find that video; the prompt sends the agent to `couchloom_tv_pause`. Music in Couchside
+is not paused for a voice request.
 
 A lookup reads the first 200 entries of the Stremio library; a title further back is not found. In a larger
 library an episode is not looked up directly, since another series of that name could be further back: the

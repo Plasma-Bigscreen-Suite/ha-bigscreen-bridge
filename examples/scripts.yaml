@@ -83,6 +83,21 @@ couchloom_tv_pause:
             result: "{{ {'status': 'error', 'code': 'player_not_found', 'tv': tv.tv} }}"
         - stop: ""
           response_variable: result
+    # 1 is MediaPlayerEntityFeature.PAUSE. Without it Home Assistant refuses the pause, so nothing is
+    # sent. Paused music in Couchside is `nothing_playing`: the TV never resumes it by itself, so it
+    # stays paused. Anything else might play on, and that is an error the agent has to tell.
+    - if: "{{ not (state_attr(player, 'supported_features') or 0) | bitwise_and(1) }}"
+      then:
+        - variables:
+            result: >-
+              {% set now = tv.now_playing %}
+              {% if not now or now.state == 'idle' or (now.app == 'couchside' and now.state == 'paused') %}
+              {{ {'status': 'nothing_playing', 'tv': tv.tv, 'was_playing': now} }}
+              {% else %}
+              {{ {'status': 'error', 'code': 'pause_unsupported', 'tv': tv.tv, 'was_playing': now} }}
+              {% endif %}
+        - stop: ""
+          response_variable: result
     - action: media_player.media_pause
       target:
         entity_id: "{{ player }}"
@@ -415,6 +430,21 @@ couchloom_tv_playback:
       then:
         - variables:
             result: "{{ {'status': 'error', 'code': 'player_not_found', 'tv': tv.tv} }}"
+        - stop: ""
+          response_variable: result
+    # 1 is MediaPlayerEntityFeature.PAUSE. Without it Home Assistant refuses the pause, so nothing is
+    # sent. Paused music in Couchside is `nothing_playing`: the TV never resumes it by itself, so it
+    # stays paused. Anything else might play on, and that is an error the agent has to tell.
+    - if: "{{ command == 'pause' and not (state_attr(player, 'supported_features') or 0) | bitwise_and(1) }}"
+      then:
+        - variables:
+            result: >-
+              {% set now = tv.now_playing %}
+              {% if not now or now.state == 'idle' or (now.app == 'couchside' and now.state == 'paused') %}
+              {{ {'status': 'nothing_playing', 'tv': tv.tv, 'was_playing': now} }}
+              {% else %}
+              {{ {'status': 'error', 'code': 'pause_unsupported', 'tv': tv.tv, 'was_playing': now} }}
+              {% endif %}
         - stop: ""
           response_variable: result
     - action: >-
