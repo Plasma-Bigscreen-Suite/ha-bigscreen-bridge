@@ -217,8 +217,14 @@ class BigscreenPlayer(CoordinatorEntity, MediaPlayerEntity):
                     continue
                 if command in capabilities:
                     flags |= feature
-            # Some applications offer `pause` only while they play. A paused one must take it too:
-            # it makes a pause of the bridge's own, for an interruption, the viewer's.
+            # EXCEPTION to the rule in AGENTS.md "Expose a media player feature only when the bridge
+            # reports the matching capability". Do not remove it: "pause this", said to a voice
+            # assistant, would stop working for YouTube and Flimmer.
+            # Scope: only PAUSE, only in the state `paused`, only when the bridge offers `play`.
+            # Why: these applications offer `pause` only while they play, and the bridge has paused
+            # them for the voice request before the viewer's pause arrives. The bridge takes a pause
+            # sent then as the viewer's and drops its own resume. Nothing reaches an application that
+            # cannot do it: the bridge answers `unsupported` first (see async_media_pause).
             if "play" in capabilities and self._media.get("state") == "paused":
                 flags |= MediaPlayerEntityFeature.PAUSE
         if music := self._music:

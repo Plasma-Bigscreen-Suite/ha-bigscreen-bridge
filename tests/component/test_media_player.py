@@ -136,8 +136,11 @@ async def test_app_player_availability_and_state(hass, fake_bridge, loaded):
 
 
 @pytest.mark.parametrize("key", ["active", "vacuumtube"])
-async def test_a_paused_player_still_takes_a_pause(hass, fake_bridge, loaded, key):
-    """What the bridge paused for an interruption becomes the viewer's pause by a pause of its own.
+async def test_pause_without_its_capability_is_exposed_for_a_paused_player_that_offers_play(
+    hass, fake_bridge, loaded, key
+):
+    """The one exception to "expose a feature only when the bridge reports the matching capability".
+    What the bridge paused for an interruption becomes the viewer's pause by a pause of its own.
     VacuumTube offers `pause` only while it plays, and refuses it once paused."""
 
     def youtube(state, *capabilities):
@@ -163,10 +166,26 @@ async def test_a_paused_player_still_takes_a_pause(hass, fake_bridge, loaded, ke
     with pytest.raises(HomeAssistantError, match="refused"):  # it plays on
         await call(hass, "media_pause", target)
 
-    # Nothing to pause, or nothing that says it can be controlled.
-    for state, *capabilities in (("idle", "play"), ("playing", "play"), ("paused", "stop")):
-        await push(hass, fake_bridge, entry, **youtube(state, *capabilities))
-        assert F.PAUSE not in features()
+
+@pytest.mark.parametrize("key", ["active", "vacuumtube"])
+@pytest.mark.parametrize(
+    ("state", "capabilities", "more"),
+    [
+        ("idle", ["play", "stop"], {}),
+        ("off", ["play"], {"running": False}),
+        ("playing", ["play", "stop"], {}),
+        ("buffering", ["play", "stop"], {}),
+        ("paused", ["stop", "seek"], {}),  # paused, but `play` is not offered
+        ("paused", [], {"control_available": False}),
+    ],
+)
+async def test_pause_without_its_capability_is_not_exposed_otherwise(
+    hass, fake_bridge, loaded, key, state, capabilities, more
+):
+    shown = {"running": True, "control_available": True, "capabilities": capabilities, **more}
+    shown["media"] = {"state": state, "title": "Cats"}
+    await loaded(snapshot(active_app="vacuumtube", apps=apps(vacuumtube=shown)))
+    assert F.PAUSE not in F(player(hass, key).attributes["supported_features"])
 
 
 async def test_media_attributes_per_app(hass, fake_bridge, loaded):

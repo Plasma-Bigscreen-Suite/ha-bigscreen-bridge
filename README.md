@@ -17,7 +17,10 @@ the bridge running on the TV this integration has nothing to connect to.
   mute, display on and off, media browsing, `play_media` with typed IDs.
 - One media player each for Stremio TV, Flimmer and YouTube (VacuumTube) when the
   app is installed: title, artwork, position, duration, and only the transport
-  controls the app reports.
+  controls the app reports. There is one exception: a paused player that offers play
+  also takes a pause. YouTube and Flimmer offer pause only while they play, but the TV
+  may have paused them itself, for a voice request or an overlay, and would resume them
+  afterwards. A pause sent then counts as yours: the TV leaves the player paused.
 - Media browsing for Flimmer channels, the Music Assistant library shown in
   Couchside, and Stremio's stored library.
 - Couchside has no player of its own: Music Assistant owns its playback. While
