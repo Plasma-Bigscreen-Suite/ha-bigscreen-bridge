@@ -58,6 +58,7 @@ measured today.
 | Answer | Meaning |
 | --- | --- |
 | `ok`, `paused` | read back after the request. `paused` comes from what the television says it plays, also with the display off; `display` from its Display sensor |
+| `nothing_playing` | there is nothing on the television to pause; nothing was sent |
 | `requested` | sent, but not confirmed within a few seconds; do not send it again |
 | `unavailable`, `tv_offline` | Home Assistant has no connection to the television |
 | `error`, `tv_required` | the room does not name exactly one television |
@@ -74,6 +75,12 @@ measured today.
 `display` is `null` when the television does not report its display or its Display sensor is disabled.
 `now_playing` is `null` both when nothing plays and when the television says nothing it can be read from.
 The scripts take that for "not playing": after a pause they then answer `paused`.
+
+`couchloom_tv_pause` also sends the pause when the television already says `paused`. The television pauses
+by itself when a voice request begins, before the agent's tools run, and plays on after the answer unless
+it was told to pause in between. Something the viewer had paused before stays as it was. Home Assistant's
+own pause (its sentence and its tool) acts only on a player that is playing, so during a voice request it
+finds nothing to pause on this television; the prompt sends the agent to `couchloom_tv_pause`.
 
 A lookup reads the first 200 entries of the Stremio library; a title further back is not found. In a larger
 library an episode is not looked up directly, since another series of that name could be further back: the
