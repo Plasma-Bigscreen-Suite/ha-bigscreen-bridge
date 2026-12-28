@@ -216,7 +216,10 @@ and tested with made-up values, not with a real feed, team or alert.
 Home Assistant does not tell an action which conversation it belongs to. A reference to a looked-up
 title is therefore bound to the television and to the Home Assistant user who asked, and a newer
 lookup by the same user on the same television replaces the older one. It works once, for five minutes.
-A result chosen with the television's remote needs no user, only that television. Whoever speaks to the
+A result chosen with the television's remote needs no user, only that television. The bridge passes the choice on
+to every connected client and answers Glance `delivered` when there was at least one. That means sent, not
+played, and not that Home Assistant was among them: with only a phone remote connected the card closes and
+nothing plays. With no client connected at all the answer is `unavailable`, and the card stays. Whoever speaks to the
 television itself speaks with its one Home Assistant user, so "another user" there means another login,
 not another person.
 
