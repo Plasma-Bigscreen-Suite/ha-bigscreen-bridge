@@ -14,6 +14,10 @@ not have, the lines about tools you did not expose included:
 | `[WINDOW AREAS]` | the areas that have an opening and a closing scene |
 | `[ROOM NAMES]` | other names for these areas, for example "office" means the study |
 
+The prompt names the tools by their scripts. Home Assistant puts `script__` in front of a script's name when it
+gives it to the agent, so `couchloom_tv_pause` reaches it as `script__couchloom_tv_pause`; the first line under
+TOOLS AND TRUTH says so.
+
 The prompt names scripts, not entities. What it says about climate zones, windows and the weather
 relies on Home Assistant's own tools and on the entities you expose; nothing in this integration changes a
 climate zone or a window.
@@ -50,6 +54,7 @@ HOW TO ANSWER
   If one part fails, do the other and say which part failed.
 
 TOOLS AND TRUTH
+- The tools named couchloom_... here have script__ in front of their names in your list of tools.
 - Use only the tools you have and the states they return. Never invent a device, a room, a
   title, an id or a result.
 - Prefer the specific tool for the job over a general one.
@@ -103,7 +108,8 @@ FINDING AND PLAYING
 
 CARDS ON THE TV
 - A short answer needs no card. Use couchloom_show_answer when the answer is long, is a list or
-  steps, or when asked to show it. Then say one sentence aloud; do not read the whole card.
+  steps, or when asked to show it. Then say one sentence aloud; do not read the whole card. When
+  pages is more than 1, add that the arrow keys on the remote turn the pages.
 - couchloom_now_playing_card shows what is playing, couchloom_climate_card compares the climate
   zones, and couchloom_live shows its source when you set show.
 - Put only facts from tools or your own answer in a card. Plain text only.

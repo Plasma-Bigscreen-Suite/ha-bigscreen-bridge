@@ -14,7 +14,8 @@ with a real bridge, television or language model.
 ## Set them up
 
 1. Copy the scripts you want from `examples/scripts.yaml` into your `scripts.yaml` and reload
-   scripts. Keep their names: the agent knows each tool by its name.
+   scripts. Keep their names: the agent knows each tool by its name, with `script__` in front, so
+   `couchloom_tv_pause` is the tool `script__couchloom_tv_pause`.
 2. Settings -> Voice assistants -> Expose: expose these scripts, and the climate, scene and weather
    entities you want it to use. Leave out the television's own entities and any script you would not want run
    by a misheard sentence.
@@ -31,6 +32,7 @@ Three scripts have a part to fill in first, in the first step of their `sequence
 the cameras the agent may open under `cameras`, with the same names under `options`; it opens no other
 camera. `couchloom_dashboard` has the same for `dashboards` and their addresses. As they come, these parts
 hold ids and addresses that do not exist (`replace_me`), so nothing of yours is shown before you fill them in.
+The climate card is then not shown at all: the answer is `unavailable`, `not_configured`.
 
 Leave these lists in that step. Home Assistant passes every argument of a tool call on to the script,
 also one the script does not declare, and such an argument replaces a value of the same name in the
@@ -58,20 +60,31 @@ measured today.
 | Answer | Meaning |
 | --- | --- |
 | `ok`, `paused` | read back after the request. `paused` comes from what the television says it plays, also with the display off; `display` from its Display sensor |
-| `nothing_playing` | the television names nothing to pause, or only music in Couchside that is paused already; nothing was sent |
+| `nothing_playing` | the television names nothing that is on. For a pause also: only music in Couchside that is paused already and has no Music Assistant player in Home Assistant that could take the pause. Nothing was sent |
 | `requested` | sent, but not confirmed within a few seconds; do not send it again |
 | `unavailable`, `tv_offline` | Home Assistant has no connection to the television |
 | `error`, `tv_required` | the room does not name exactly one television |
 | `error`, `player_not_found` | the television's main media player is disabled in Home Assistant, or another television has the same name, so its player cannot be told apart; nothing was sent |
 | `error`, `pause_unsupported` | what is on cannot be paused from Home Assistant now, for example a YouTube video that is still loading, or music without a Music Assistant player here; nothing was sent, and `was_playing` says what is on |
+| `error`, `play_unsupported`, `stop_unsupported`, `next_unsupported`, `previous_unsupported` | the same for the other commands of `couchloom_tv_playback`; next and previous are for music only |
+| `error`, `seek_unsupported` | what is on has no position to go to, for example a live channel; nothing was sent |
+| `error`, `invalid_command` | `couchloom_tv_playback` knows only `play`, `pause`, `stop`, `next` and `previous`; nothing was sent |
 | `error`, `invalid_display` | the display can only be turned `on` or `off`; nothing was sent |
 | `error`, `camera_not_found` | the camera in the script's list does not exist in Home Assistant; nothing was sent |
 | `error`, `invalid_change` | the volume can only be changed `up` or `down`; nothing was sent |
+| `error`, `invalid_key` | no overlay can have this key; nothing was sent |
+| `error`, `empty_answer` | the answer to show has no title, no text and no items, or an item without text; no card was shown |
+| `error`, `invalid_text` | the answer to show has a tab or another control character, or a line break in its title or in an item; no card was shown |
+| `error`, `invalid_layout` | `couchloom_show_answer` shows only `text`, `steps` and `list`; no card was shown |
+| `unavailable`, `not_configured` | of `couchloom_climate_card`: a zone's entity does not exist, so the list is not filled in or no longer right; `missing` names the zones, and no card was shown |
+| `unavailable`, `zone_unavailable` | a climate zone does not report now; `missing` names it, `rows` has what the others say, and no card was shown |
 | `error` or `search_opened`, `lookup_timeout` | the lookup took longer than 45 seconds and was given up |
 | `error`, `play_timeout` | the result could not be checked within 45 seconds; nothing was played, and its reference is used up |
 | `error`, `music_failed` | Music Assistant could not play it |
 | `requested`, `unconfirmed` | sent, but the television or Music Assistant did not answer, at most 45 seconds after the call; it may play |
 | `{}` | the call was not carried out |
+
+Every answer of `couchloom_tv_playback` about what is on has its `state`; when nothing was sent, `was_playing` too.
 
 `display` is `null` when the television does not report its display or its Display sensor is disabled.
 `now_playing` is `null` both when nothing plays and when the television says nothing it can be read from.
@@ -82,7 +95,8 @@ a video by itself when a voice request begins, before the agent's tools run, and
 answer unless it was told to pause in between. Something the viewer had paused before stays as it was. Home
 Assistant's own pause (its sentence and its tool) acts only on a player that is playing, so during a voice
 request it does not find that video; the prompt sends the agent to `couchloom_tv_pause`. Music in Couchside
-is not paused for a voice request.
+is different: the bridge leaves it alone, but Assist on the television pauses it itself while it listens and
+answers, unless that is turned off there, and plays it again afterwards. See the known limits below.
 
 A lookup reads the first 200 entries of the Stremio library; a title further back is not found. In a larger
 library an episode is not looked up directly, since another series of that name could be further back: the
@@ -110,6 +124,11 @@ plain text, numbers and pictures: markup, addresses and actions in it are refuse
 Every text must be text: a number or `true` is refused. Home Assistant turns a template that gives `1979` into
 a number, so in a script of your own build the whole card in one template, as `couchloom_show_answer` does.
 `couchloom_show_answer` shows the first 24 rows of a longer answer and then adds `truncated: true`.
+A passive card shows its first page only and takes no keys. An answer that fits one page is shown that way. With
+more than one, the card is interactive: the arrow keys of the remote turn its pages and Back closes it. `pages`
+in the answer says how many there are. In a script of your own, `presentation: auto` does the same.
+The card with the results of a lookup stays until one is chosen, Back closes it, or the results can no longer be
+chosen, five minutes after the lookup. Other cards go after 30 seconds, interactive ones too.
 The built-in cards are in the language set for Home Assistant where this integration is translated.
 
 Titles, channel names and artists come from the applications and their providers. They are shortened, freed
@@ -138,6 +157,13 @@ has the same name.
 | Soundtrack format, passthrough, receiver decoding | no | nothing measures them today |
 
 "Works" means tested in Home Assistant against stand-ins, as said above.
+
+## Known limits
+
+- "Pause the music" by voice does not last: Assist has paused the music in Couchside itself for the request and does
+  not learn that the pause was asked for, so it plays the music again after the answer. This needs a later
+  change. A film or video is not affected.
+- "Pause this" for a video that is still loading in VacuumTube or Flimmer is answered with `pause_unsupported`.
 
 ## Live sources
 
@@ -194,8 +220,8 @@ A result chosen with the television's remote needs no user, only that television
 television itself speaks with its one Home Assistant user, so "another user" there means another login,
 not another person.
 
-This integration keeps references in memory only and writes them to no log, and the scripts that carry
-them store no traces. Home Assistant itself does pass them on: every action it runs is announced in a
+This integration keeps references in memory only and writes them to no log, and the scripts store no traces
+(`stored_traces: 0`), which would hold them and what was on, asked and answered. Home Assistant itself does pass them on: every action it runs is announced in a
 `call_service` event with the action's data, so with the `ref` or `result_set` given to it, and the
 recorder stores these events in its database by default. Such a reference is worth little there: a `ref`
 works once at most and for five minutes, and a `result_set` can only show its card. To keep them (and
