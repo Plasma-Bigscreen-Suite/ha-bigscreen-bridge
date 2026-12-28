@@ -38,7 +38,9 @@ separate `bigscreen-bridge` repository
 - The entities are native `MediaPlayerEntity` objects. Do not add MQTT Discovery,
   and do not add a second music player: Music Assistant owns music playback.
 - Expose a media player feature only when the bridge reports the matching
-  capability.
+  capability. One exception: a player in the state `paused` whose bridge
+  capabilities include `play` also exposes pause, so that a pause asked for
+  while the bridge has paused the player for a voice request is kept.
 
 ## Checks
 
