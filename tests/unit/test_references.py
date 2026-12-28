@@ -139,6 +139,21 @@ def test_at_most_32_sets(references):
     assert references.redeem(refs[1], TV, "user-1")
 
 
+def test_many_lookups_of_one_user_leave_the_references_of_another(references, clock):
+    """A retired set only explains why an old reference is refused; it takes no room from one in use."""
+    _, (bens,) = references.issue(TV, BEN, targets("One"))
+    annas = []
+    for _ in range(3 * MAX_SETS):
+        clock.now += 1
+        annas += references.issue(TV, ANNA, targets("Two"))[1]
+    assert references.redeem(bens, TV, BEN).title == "One"
+    assert references.redeem(annas[-1], TV, ANNA).title == "Two"
+    # The latest of the retired ones are still explained, the oldest are forgotten.
+    assert refused(references, annas[-2], TV, ANNA) == "superseded"
+    assert refused(references, annas[1 - MAX_SETS], TV, ANNA) == "superseded"
+    assert refused(references, annas[-MAX_SETS], TV, ANNA) == "unknown_reference"
+
+
 def test_forget_drops_an_entrys_sets(references):
     _, (ref,) = references.issue(TV, ANNA, targets("One"))
     _, (other,) = references.issue(OTHER_TV, ANNA, targets("Two"))

@@ -76,7 +76,9 @@ class References:
             if (found.entry_id, found.user_id) == (entry_id, user_id):
                 found.retired = True
         while len(self._sets) >= MAX_SETS:
-            del self._sets[next(iter(self._sets))]
+            # A retired set only explains why an old reference is refused, so it goes first.
+            retired = (key for key, found in self._sets.items() if found.retired)
+            del self._sets[next(retired, None) or next(iter(self._sets))]
         result_set, refs = self._token(), [self._token() for _ in targets]
         self._sets[result_set] = _Set(entry_id, user_id, self._clock(), dict(zip(refs, targets, strict=True)))
         return result_set, refs
