@@ -27,7 +27,7 @@ UNAVAILABLE = ("glance_absent", "cards_unsupported", "layout_unsupported", "noth
 LAYOUT = re.compile(r"[a-z0-9_]{1,64}")  # a layout's name, known here or not
 # An image address: these ASCII characters, and `%` only as an escape. The rule is spelled out here
 # and the same in the bridge and in Glance, whose URL libraries disagree about odd addresses.
-URL_TEXT = re.compile(r"(?:[!#$&-;=?-\[\]_a-z~]|%[0-9A-Fa-f]{2}){1,1024}")
+URL_TEXT = re.compile(r"(?:[!#$&'()*+,\-./0-9:;=?@A-Z\[\]_a-z~]|%[0-9A-Fa-f]{2}){1,1024}")
 URL_PARTS = re.compile(r"(?i:https?)://(\[[^][@/?#%]*\]|[^][@:/?#]+)(?::([0-9]*))?(?:[/?#].*)?")
 HOST_LABEL = re.compile(r"(?!-)[A-Za-z0-9_-]{1,63}(?<!-)")  # one part of a host name
 
