@@ -936,7 +936,7 @@
         },
         "duration": {
           "name": "Duration",
-          "description": "Seconds on screen (default 30); 0 keeps it until dismissed, or until its results can no longer be chosen, which is the default for the results of a lookup."
+          "description": "Seconds on screen (default 30, or 120 for a card with more than one page and the presentation auto); 0 keeps it until dismissed, or until its results can no longer be chosen, which is the default for the results of a lookup."
         },
         "key": {
           "name": "Key",

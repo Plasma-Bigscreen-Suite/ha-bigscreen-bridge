@@ -19,7 +19,7 @@ from homeassistant.helpers import entity_registry as er
 from .client import ERRORS, BridgeClientError, code_of, status_of
 from .context import IMDB, application, clean, section
 from .media_player import couchside_music
-from .references import TTL, Target, store
+from .references import TTL, Target, close_cards, store
 
 _LOGGER = logging.getLogger(__name__)
 PAGE, PAGES = 50, 4  # how much of a library is read: its first 200 entries
@@ -70,7 +70,9 @@ def _found(hass, coordinator, user_id, targets):
         return nothing("no_match")
     # The number a person hears and sees stays with a result when others have been played.
     targets = [replace(t, facts={**t.facts, "position": n}) for n, t in enumerate(targets, 1)]
-    result_set, refs = store(hass).issue(coordinator.entry.entry_id, user_id, targets)
+    entry_id = coordinator.entry.entry_id
+    result_set, refs = store(hass).issue(entry_id, user_id, targets)
+    close_cards(hass, coordinator, store(hass).dead_cards(entry_id))
     rows = [
         {
             "position": target.facts["position"],
@@ -301,6 +303,9 @@ async def lookup(hass, coordinator, user_id, kind, query, limit, season=None, ep
                 search = {"content_type": "search", "content_id": query}
                 await coordinator.client.command("open", app="vacuumtube", **search)
                 late = "search_opened"  # which stays true when its results take too long
+                # An older results card would lie over the search and keep the remote.
+                shown = store(hass).cards_of(coordinator.entry.entry_id, user_id)
+                close_cards(hass, coordinator, shown)
                 return await _youtube(hass, coordinator, user_id, query, limit)
             if kind in MUSIC:
                 targets, refusal = await _music(hass, coordinator, kind, query, limit, context)

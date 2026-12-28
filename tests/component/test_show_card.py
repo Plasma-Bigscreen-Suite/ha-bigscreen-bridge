@@ -111,9 +111,14 @@ async def test_auto_takes_the_remote_only_for_a_card_with_more_than_one_page(
     key = "text" if layout == "text" else "label"
     card = {"layout": layout, "title": "T", "items": [{key: "x"}] * rows}
     assert (await show(hass, card=card, presentation="auto"))["pages"] == pages
-    assert fake_bridge.commands[-1]["presentation"] == presentation
+    sent = fake_bridge.commands[-1]
+    # Reading and turning pages takes longer than a glance.
+    assert (sent["presentation"], sent["duration"]) == (presentation, 120 if pages > 1 else 30)
+    await show(hass, card=card, presentation="auto", duration=5)
+    assert fake_bridge.commands[-1]["duration"] == 5
     await show(hass, card=card)
-    assert fake_bridge.commands[-1]["presentation"] == "passive"
+    sent = fake_bridge.commands[-1]
+    assert (sent["presentation"], sent["duration"]) == ("passive", 30)
 
 
 async def refresh(entry, fake_bridge, change):
@@ -303,6 +308,7 @@ async def test_an_answer_of_several_pages_takes_the_remote(
     found = await call(api, "couchloom_show_answer", title="T", **answer)
     assert (found["status"], found["pages"]) == ("shown", pages)
     assert fake_bridge.commands[-1]["presentation"] == presentation
+    assert fake_bridge.commands[-1]["duration"] == (120 if pages > 1 else 30)
 
 
 @pytest.mark.parametrize(

@@ -127,8 +127,11 @@ a number, so in a script of your own build the whole card in one template, as `c
 A passive card shows its first page only and takes no keys. An answer that fits one page is shown that way. With
 more than one, the card is interactive: the arrow keys of the remote turn its pages and Back closes it. `pages`
 in the answer says how many there are. In a script of your own, `presentation: auto` does the same.
-The card with the results of a lookup stays until one is chosen, Back closes it, or the results can no longer be
-chosen, five minutes after the lookup. Other cards go after 30 seconds, interactive ones too.
+The card with the results of a lookup takes the remote and stays until Back closes it, one of the results is
+played or opened, by voice or with the remote, or they can no longer be chosen: five minutes after the lookup, or
+when the same user looks something up again on this television and finds something. A YouTube search that opens on
+the television closes it too. After a choice by voice that is not played (`unavailable`, `error`,
+`selection_required`) it stays. An answer with more than one page stays for 120 seconds, other cards for 30.
 The built-in cards are in the language set for Home Assistant where this integration is translated.
 
 Titles, channel names and artists come from the applications and their providers. They are shortened, freed

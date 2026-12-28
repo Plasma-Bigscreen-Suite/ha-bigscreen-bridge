@@ -8,8 +8,12 @@ television retires the older one.
 This integration writes no token to a log or to disk. Home Assistant itself puts the data of every
 action into a `call_service` event, tokens included, and its recorder stores those events unless they
 are excluded (docs/couchloom.md). A token is worth little there: it works once at most, for minutes.
+
+The store also knows which overlay on a television is the card with a set's references. Such a card
+takes the remote, so it is closed once one of them has opened something or none of them work any more.
 """
 
+import contextlib
 import math
 import secrets
 import time
@@ -17,6 +21,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
+from .client import ERRORS
 from .const import DOMAIN
 
 TTL = 300.0  # seconds a reference works
@@ -54,6 +59,16 @@ class _Set:
     retired: bool = False
 
 
+@dataclass(frozen=True)
+class _Card:
+    """An overlay with references on it."""
+
+    entry_id: str
+    key: str | None
+    overlay_id: str
+    sets: frozenset[str] = field(repr=False)
+
+
 class References:
     def __init__(
         self,
@@ -63,6 +78,7 @@ class References:
         self._clock = clock
         self._token = token
         self._sets: dict[str, _Set] = {}  # by result set, oldest first
+        self._cards: list[_Card] = []
 
     def _drop_old(self):
         now = self._clock()
@@ -123,8 +139,63 @@ class References:
     def forget(self, entry_id: str) -> None:
         """Drop every reference issued for a television."""
         self._sets = {key: found for key, found in self._sets.items() if found.entry_id != entry_id}
+        self._cards = [card for card in self._cards if card.entry_id != entry_id]
+
+    def shown(self, entry_id: str, key: str | None, overlay_id: str, refs: Sequence[str]) -> None:
+        """Remember the overlay that shows `refs`, if they were issued here."""
+        refs = set(refs)
+        sets = frozenset(name for name, found in self._sets.items() if refs & found.targets.keys())
+        if sets:
+            self._cards.append(_Card(entry_id, key, overlay_id, sets))
+
+    def _take(self, entry_id, wanted):
+        """Forget the cards on this television that are `wanted`, and return them."""
+        taken = [card for card in self._cards if card.entry_id == entry_id and wanted(card)]
+        self._cards = [card for card in self._cards if card not in taken]
+        return taken
+
+    def replaced(self, entry_id: str, key: str | None) -> list[_Card]:
+        """Forget the card with this key: another overlay takes its place, and its overlay id."""
+        return self._take(entry_id, lambda card: key is not None and card.key == key)
+
+    def restore(self, cards: Sequence[_Card]) -> None:
+        """Remember cards again that were not replaced after all."""
+        self._cards.extend(cards)
+
+    def dead_cards(self, entry_id: str) -> list[str]:
+        """The overlay ids of cards with references that a newer lookup retired; each only once."""
+
+        def dead(name):
+            return name not in self._sets or self._sets[name].retired
+
+        return [card.overlay_id for card in self._take(entry_id, lambda card: any(map(dead, card.sets)))]
+
+    def cards_with(self, entry_id: str, ref: str) -> list[str]:
+        """The overlay ids of the cards that show the set of `ref`; each only once."""
+        sets = {name for name, found in self._sets.items() if ref in found.targets}
+        return [card.overlay_id for card in self._take(entry_id, lambda card: card.sets & sets)]
+
+    def cards_of(self, entry_id: str, user_id: str | None) -> list[str]:
+        """The overlay ids of the cards with results this user looked up; each only once."""
+        sets = {name for name, found in self._sets.items() if found.user_id == user_id}
+        return [card.overlay_id for card in self._take(entry_id, lambda card: card.sets & sets)]
 
 
 def store(hass) -> References:
     """Home Assistant's one reference store, made on first use."""
     return hass.data.setdefault(f"{DOMAIN}_references", References())
+
+
+def close_cards(hass, coordinator, overlay_ids: Sequence[str]) -> None:
+    """Dismiss these overlays, and nothing that is shown instead of them.
+
+    Nobody waits for it and no answer depends on it. It is sent before this returns, and the bridge
+    takes the requests of a connection in turn, so a card shown next is not hit.
+    """
+
+    async def dismiss(overlay_id):
+        with contextlib.suppress(*ERRORS):  # mostly `not_found`: closed by the person, or expired
+            await coordinator.client.command("glance_dismiss", overlay_id=overlay_id)
+
+    for overlay_id in overlay_ids:
+        coordinator.entry.async_create_background_task(hass, dismiss(overlay_id), f"{DOMAIN} close card")

@@ -210,6 +210,14 @@ def encode(card):
     return content
 
 
+def references(content):
+    """The references on a card that is sent."""
+    if not isinstance(content, dict) or content.get("type") != "card":
+        return []
+    rows = [*content.get("items", []), *content.get("actions", [])]
+    return [row["ref"] for row in rows if "ref" in row]
+
+
 def pages(card):
     size = card.get("page_size") or LAYOUTS[card["layout"]][2]
     return max(1, math.ceil(len(card.get("items", [])) / size))

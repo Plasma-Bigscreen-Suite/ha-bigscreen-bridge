@@ -407,6 +407,200 @@ async def test_results_card_of_a_retired_set_is_refused(hass, fake_bridge, tv, c
             await act(hass, "show_card", **data)
 
 
+def closed(bridge):
+    """The overlays the bridge was told to dismiss."""
+    return [c for c in bridge.commands if c["command"] == "glance_dismiss"]
+
+
+CLOSED = [{"command": "glance_dismiss", "overlay_id": "o-1"}]
+
+
+async def card(hass, bridge, found, user=None, **data):
+    """The results card of a lookup, on the television."""
+    bridge.results["glance_dismiss"] = {}
+    data = {"builtin": "media_results", "result_set": found["result_set"], **data}
+    assert (await act(hass, "show_card", user, **data))["status"] == "shown"
+    bridge.commands.clear()
+
+
+async def done(hass):
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+
+@pytest.mark.parametrize("key", [{}, {"key": "films"}])
+@pytest.mark.parametrize(
+    ("kind", "status"), [("youtube", "requested"), ("series", "details_opened"), ("movie", "requested")]
+)
+async def test_a_choice_by_voice_closes_the_results_card(hass, fake_bridge, tv, kind, status, key):
+    """It would lie over what was opened and keep the remote."""
+    fake_bridge.results["open"] = {"delivery": "started"}
+    found, refs = await find(hass, fake_bridge, kind, "cats" if kind == "youtube" else "Dune")
+    await card(hass, fake_bridge, found, **key)
+    if kind == "series":  # the film of the same name comes first
+        refs = refs[1::-1]
+    assert (await act(hass, "play_reference", ref=refs[0], resume=kind == "movie"))["status"] == status
+    await done(hass)
+    assert closed(fake_bridge) == CLOSED
+    assert [c["command"] for c in fake_bridge.commands][-2:] == ["open", "glance_dismiss"]
+    await act(hass, "play_reference", ref=refs[1], resume=kind == "movie")  # the others still work
+    await done(hass)
+    assert len(opens(fake_bridge)) == 2 and closed(fake_bridge) == CLOSED
+
+
+async def test_the_card_is_closed_before_the_start_is_seen(hass, fake_bridge, tv, monkeypatch):
+    """An application may start only once it has the remote."""
+    monkeypatch.setattr(playback, "EVIDENCE_TIMEOUT", 5)
+    found, refs = await find(hass, fake_bridge)
+    await card(hass, fake_bridge, found)
+
+    async def dismissed(_):
+        await fake_bridge.push(apps=watching(SECOND))
+        return {}
+
+    fake_bridge.results["glance_dismiss"] = dismissed
+    assert (await act(hass, "play_reference", ref=refs[1]))["status"] == "playing"
+    assert closed(fake_bridge) == CLOSED
+
+
+async def test_an_unconfirmed_start_closes_the_card(hass, fake_bridge, tv):
+    found, refs = await find(hass, fake_bridge)
+    await card(hass, fake_bridge, found)
+    fake_bridge.results["open"] = Failure("command_timeout")
+    answer = await act(hass, "play_reference", ref=refs[0])
+    assert (answer["status"], answer["code"]) == ("requested", "unconfirmed")
+    await done(hass)
+    assert closed(fake_bridge) == CLOSED
+
+
+@pytest.mark.parametrize(
+    ("failure", "status"),
+    [
+        (Failure("unavailable"), "unavailable"),
+        (Failure("invalid_request"), "error"),
+        ({"delivery": "detail"}, "selection_required"),
+    ],
+)
+async def test_a_choice_that_starts_nothing_leaves_the_card(hass, fake_bridge, tv, failure, status):
+    found, refs = await find(hass, fake_bridge, "movie", "Dune")
+    await card(hass, fake_bridge, found)
+    fake_bridge.results["open"] = failure
+    assert (await act(hass, "play_reference", ref=refs[0]))["status"] == status
+    assert (await act(hass, "play_reference", ref=refs[0]))["code"] == "used"
+    assert (await act(hass, "play_reference", ref="x" * 22))["code"] == "unknown_reference"
+    await done(hass)
+    assert closed(fake_bridge) == []
+
+
+async def test_a_newer_lookup_closes_the_card_of_the_older_one(hass, fake_bridge, tv):
+    """Nothing on it could be chosen any more."""
+    found, _ = await find(hass, fake_bridge, "movie", "Dune")
+    await card(hass, fake_bridge, found)
+    newer, _ = await find(hass, fake_bridge, "movie", "nothing like it")
+    await done(hass)
+    assert (newer["status"], closed(fake_bridge)) == ("no_match", [])  # the older results still work
+    newer = await act(hass, "lookup_media", kind="series", query="Dune")
+    await done(hass)
+    assert newer["selectable"] and closed(fake_bridge) == CLOSED
+    # The new card is only closed for its own results.
+    await card(hass, fake_bridge, newer)
+    await done(hass)
+    assert closed(fake_bridge) == []
+
+
+async def test_the_dismiss_goes_out_before_the_new_card(hass, fake_bridge, tv):
+    """A card shown in the place of another has its id, so a late dismiss would close the new one."""
+    found, _ = await find(hass, fake_bridge, "movie", "Dune")
+    await card(hass, fake_bridge, found)
+    newer = await act(hass, "lookup_media", kind="series", query="Dune")
+    await act(hass, "show_card", builtin="media_results", result_set=newer["result_set"])
+    await done(hass)
+    overlays = [c["command"] for c in fake_bridge.commands if c["command"].startswith("glance_")]
+    assert overlays == ["glance_dismiss", "glance_show"]
+
+
+async def test_a_search_opened_on_the_television_closes_the_card(hass, fake_bridge, tv):
+    found, _ = await find(hass, fake_bridge, "movie", "Dune")
+    await card(hass, fake_bridge, found)
+    fake_bridge.results["search_results"] = Failure("unsupported")
+    answer = await act(hass, "lookup_media", kind="youtube", query="cats")
+    await done(hass)
+    assert (answer["status"], closed(fake_bridge)) == ("search_opened", CLOSED)
+
+
+async def test_the_card_of_another_user_stays(hass, hass_admin_user, fake_bridge, tv):
+    found, _ = await find(hass, fake_bridge)
+    await card(hass, fake_bridge, found)
+    other = await act(hass, "lookup_media", hass_admin_user.id, kind="youtube", query="cats")
+    await act(hass, "play_reference", hass_admin_user.id, ref=other["results"][0]["ref"])
+    await done(hass)
+    assert closed(fake_bridge) == []
+
+
+@pytest.mark.parametrize(
+    ("action", "data"),
+    [
+        ("show_card", {"card": {"layout": "text", "title": "T", "items": [{"text": "x"}]}}),
+        ("show_overlay", {"image_url": "https://example.com/a.jpg", "key": "couchloom"}),
+    ],
+)
+async def test_what_took_the_place_of_the_card_is_not_closed(hass, fake_bridge, tv, action, data):
+    """Glance gives an overlay that replaces one with its key the same id."""
+    found, refs = await find(hass, fake_bridge)
+    await card(hass, fake_bridge, found)
+    await act(hass, action, **data)
+    await act(hass, "play_reference", ref=refs[0])
+    await done(hass)
+    assert closed(fake_bridge) == []
+
+
+@pytest.mark.parametrize(
+    ("failure", "expected"), [(Failure("locked"), CLOSED), (Failure("command_timeout"), [])]
+)
+async def test_a_refused_overlay_took_no_place(hass, fake_bridge, tv, failure, expected):
+    """Without an answer it may have, and then what is there is not touched."""
+    found, refs = await find(hass, fake_bridge)
+    await card(hass, fake_bridge, found)
+    fake_bridge.results["glance_show"] = failure
+    await act(hass, "show_card", builtin="audio_diagnostics")
+    await act(hass, "play_reference", ref=refs[0])
+    await done(hass)
+    assert closed(fake_bridge) == expected
+
+
+@pytest.mark.parametrize("failure", [Failure("not_found"), Failure("unavailable"), None])
+async def test_a_card_that_cannot_be_closed_changes_no_answer(hass, fake_bridge, tv, failure, caplog):
+    found, refs = await find(hass, fake_bridge)
+    await card(hass, fake_bridge, found)
+    fake_bridge.results["glance_dismiss"] = failure or (lambda _: None)  # never answered
+    async with asyncio.timeout(5):
+        assert (await act(hass, "play_reference", ref=refs[0]))["status"] == "requested"
+    await until(lambda: closed(fake_bridge))
+    assert not [r for r in caplog.records if r.levelno >= logging.WARNING and DOMAIN in r.name]
+
+
+async def test_a_card_of_ones_own_with_references_is_closed_too(hass, fake_bridge, tv):
+    _, refs = await find(hass, fake_bridge)
+    own = {"layout": "text", "title": "T", "items": [{"text": "x"}], "expires": 60}
+    fake_bridge.results["glance_dismiss"] = {}
+    await act(hass, "show_card", card={**own, "actions": [{"label": "Play", "ref": refs[0]}]})
+    await act(hass, "play_reference", ref=refs[1])
+    await done(hass)
+    assert closed(fake_bridge) == CLOSED
+
+
+async def test_a_choice_with_the_remote_dismisses_nothing(hass, fake_bridge, tv):
+    """Glance closes the card itself."""
+    found, refs = await find(hass, fake_bridge)
+    await card(hass, fake_bridge, found)
+    await select(fake_bridge, refs[1])
+    await until(lambda: opens(fake_bridge))
+    await settle(hass, fake_bridge, tv)
+    assert [c["content_id"] for c in opens(fake_bridge)] == [SECOND]
+    await act(hass, "play_reference", ref=refs[0])
+    await done(hass)
+    assert closed(fake_bridge) == []
+
+
 async def until(condition):
     for _ in range(300):
         if condition():

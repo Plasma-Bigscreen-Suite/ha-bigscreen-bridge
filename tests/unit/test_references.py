@@ -175,3 +175,27 @@ def test_neither_the_store_nor_a_refusal_shows_a_reference(references):
     with pytest.raises(Refused) as caught:
         references.redeem(ref, TV, ANNA)
     assert ref not in f"{references!r} {caught.value} {caught.value!r}"
+
+
+def test_a_card_is_known_by_the_sets_of_its_references(references):
+    _, refs = references.issue(TV, ANNA, targets("One", "Two"))
+    references.shown(TV, "couchloom", "o-1", refs)
+    references.shown(OTHER_TV, "couchloom", "o-1", refs)
+    references.shown(TV, "facts", "o-2", [])  # nothing to choose on it
+    references.shown(TV, "facts", "o-3", ["x" * 22])
+    assert references.dead_cards(TV) == []
+    references.issue(TV, BEN, targets("Three"))
+    assert references.dead_cards(TV) == []
+    references.issue(TV, ANNA, targets("Four"))
+    assert references.dead_cards(TV) == ["o-1"]
+    assert references.dead_cards(TV) == []  # once
+    references.forget(OTHER_TV)
+    assert references.dead_cards(OTHER_TV) == []
+
+
+def test_a_card_of_a_forgotten_set_is_dead(references, clock):
+    _, refs = references.issue(TV, ANNA, targets("One"))
+    references.shown(TV, None, "o-1", refs)
+    for number in range(MAX_SETS):
+        references.issue(OTHER_TV, f"user-{number}", targets("One"))
+    assert references.dead_cards(TV) == ["o-1"]

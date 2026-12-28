@@ -19,13 +19,13 @@ from homeassistant.helpers.translation import async_get_translations
 
 from . import cards, live
 from .camera_sources import fill_sources
-from .client import ERRORS, code_of, status_of
+from .client import ERRORS, BridgeClientError, code_of, status_of
 from .const import AMBIENT_CHOICES, DOMAIN
 from .context import build_context
 from .lookup import MUSIC, lookup
 from .media_player import couchside_music
 from .playback import play
-from .references import store
+from .references import close_cards, store
 from .validation import number, pattern, text, url
 
 TARGET = ("device_id", "entity_id", "area_id")
@@ -33,6 +33,7 @@ TITLE = text(1, 200)
 ID = pattern(r"[A-Za-z0-9_.:-]{1,128}")
 KEY = pattern(r"[a-z0-9_.-]{1,64}")
 LIFECYCLE = "overlay_lifecycle"  # in the snapshot's `features`: the bridge takes `key` itself
+SHOWN, PAGED = 30, 120  # seconds a card stays; the second for one of several pages with `auto`
 KEYED = ("glance_dismiss", "glance_expand", "glance_minimize")  # commands that take a `key`
 CAMERA = vol.All(cv.entity_domain("camera"), pattern(r"camera\.[a-z0-9_]{1,255}"))
 TARGET_FIELDS = {
@@ -373,14 +374,25 @@ async def send(hass, coordinator, command, arguments):
     if arguments is None:
         return {}
     filled, cameras = await fill_sources(hass, coordinator.entry, command, arguments)
+    references, entry_id, key = store(hass), coordinator.entry.entry_id, filled.get("key")
+    # From here on the key may belong to this overlay, and no longer to a card with references.
+    shows = command in ("glance_show", "glance_open")
+    replaced = references.replaced(entry_id, key) if shows else []
     try:
         result = await coordinator.client.command(command, **filled)
     except ERRORS as exc:
         if command == "glance_dismiss" and "key" in filled and getattr(exc, "code", None) == "not_found":
             return {}  # dismissed already: by the person, by its timeout, or never shown
+        if isinstance(exc, BridgeClientError) and exc.code not in (None, "command_timeout"):
+            references.restore(replaced)  # refused, so the card is still there
+            close_cards(hass, coordinator, references.dead_cards(entry_id))
         raise failure(exc, first_origin(filled)) from exc
     # Signed URLs for these may be renewed when the television asks (glance_request).
     coordinator.sent_cameras |= cameras
+    overlay_id = result.get("overlay_id") if shows and isinstance(result, dict) else None
+    if isinstance(overlay_id, str):
+        references.shown(entry_id, key, overlay_id, cards.references(filled.get("content")))
+        close_cards(hass, coordinator, references.dead_cards(entry_id))  # retired while it was sent
     return result
 
 
@@ -511,14 +523,17 @@ async def _show_card(hass, coordinator, call):
         if code := cards.supported(coordinator.data, card["layout"]):
             raise cards.Refused(code)
         content = cards.encode(card)
+        duration = 0 if choice else SHOWN
         if presentation == "auto":
-            presentation = "interactive" if cards.pages(card) > 1 else "passive"
+            paged = cards.pages(card) > 1
+            presentation = "interactive" if paged else "passive"
+            duration = PAGED if paged and not choice else duration
         request = {
             "content": content,
             "presentation": presentation,
             # 0 is until dismissed, which would outlive references on the card: then as long as they
             # work. That is the default for results, as choosing one takes time.
-            "duration": data.get("duration", 0 if choice else 30) or card.get("expires", 0),
+            "duration": data.get("duration", duration) or card.get("expires", 0),
             "key": data.get("key", "couchloom"),
             **({"position": data["position"]} if "position" in data else {}),
         }

@@ -17,7 +17,7 @@ from .client import ERRORS, BridgeClientError, code_of, status_of
 from .context import application, finite, section
 from .lookup import search_results
 from .media_player import couchside_music
-from .references import Refused, store
+from .references import Refused, close_cards, store
 
 _LOGGER = logging.getLogger(__name__)
 DEADLINE = 45.0  # seconds playing may take in all: somebody waits for the answer
@@ -25,6 +25,8 @@ EVIDENCE_TIMEOUT = 10.0  # seconds for the television to show that it plays
 # A song or video starts again when its position goes from later than DRIFT seconds after it to at most
 # BEGINNING. Reports of a position differ by a second or two.
 BEGINNING, DRIFT = 15.0, 3.0
+# The answers after which something is on the way to the screen, where the results card would cover it.
+OPENED = ("playing", "requested", "details_opened")
 # Of the snapshot's `content_types`, by application.
 PREFIXES = {"stremio": "stremio_", "vacuumtube": "youtube_", "flimmer": "flimmer_"}
 
@@ -117,8 +119,11 @@ def _on_music(hass, entity_id, target):
     return _Start(look, lambda changed: async_track_state_change_event(hass, entity_id, changed))
 
 
-async def _open_music(hass, coordinator, target, context):
-    """Play it on Music Assistant's player of this television, then show it there."""
+async def _open_music(hass, coordinator, target, context, opened):
+    """Play it on Music Assistant's player of this television, then show it there.
+
+    `opened` is called once it was taken, before its start is awaited.
+    """
     entity_id = couchside_music(hass, coordinator.data).entity_id
     start = _on_music(hass, entity_id, target)
     try:
@@ -139,6 +144,7 @@ async def _open_music(hass, coordinator, target, context):
         except Exception as exc:  # also the errors of Music Assistant's client library
             _LOGGER.debug("Music Assistant could not play: %s", type(exc).__name__)
             return _answer("error", "music_failed", target)
+        opened()
         if "couchside_now_playing" in application(coordinator.data, "couchside").get("content_types", []):
             with contextlib.suppress(*ERRORS):  # the music plays, seen or not
                 shown = {"content_type": "now_playing", "content_id": ""}
@@ -165,8 +171,11 @@ async def _refusal(hass, coordinator, target):
     return None
 
 
-async def _open(coordinator, target, resume):
-    """Send the one command; the answer of `play_reference` for it."""
+async def _open(coordinator, target, resume, opened):
+    """Send the one command; the answer of `play_reference` for it.
+
+    `opened` is called once it was taken, before its start is awaited.
+    """
     options = {"resume": resume} if target.app == "stremio" else {}
     start = _on_bridge(coordinator, target)
     try:
@@ -182,6 +191,7 @@ async def _open(coordinator, target, resume):
         chooses = section(result).get("delivery") in ("detail", "stream_selection")
         if target.app == "stremio" and (chooses or not resume):
             return _answer("selection_required", None, target)
+        opened()  # an application may start only once it has the remote
         return _answer("playing" if await start.seen() else "requested", None, target)
     except ERRORS as exc:
         code = exc.code if isinstance(exc, BridgeClientError) else None
@@ -199,10 +209,25 @@ async def play(hass, coordinator, user_id, ref, resume=False, *, from_tv=False, 
     """
     if not coordinator.client.connected:
         return _answer("unavailable", "tv_offline")
+    references, entry_id = store(hass), coordinator.entry.entry_id
     try:
-        target = store(hass).redeem(ref, coordinator.entry.entry_id, user_id, from_tv=from_tv)
+        target = references.redeem(ref, entry_id, user_id, from_tv=from_tv)
     except Refused as exc:
         return _answer("error", exc.code, clarify=True)
+    if from_tv:  # Glance closed the card when the choice was delivered
+        references.cards_with(entry_id, ref)
+
+    def opened():
+        close_cards(hass, coordinator, references.cards_with(entry_id, ref))
+
+    answer = await _carry_out(hass, coordinator, target, resume, context, opened)
+    if answer["status"] in OPENED:
+        opened()
+    return answer
+
+
+async def _carry_out(hass, coordinator, target, resume, context, opened):
+    """Play what a reference stands for, within the DEADLINE; the answer of `play_reference`."""
     late = _answer("error", "play_timeout", target)
     try:
         async with asyncio.timeout(DEADLINE):
@@ -211,7 +236,7 @@ async def play(hass, coordinator, user_id, ref, resume=False, *, from_tv=False, 
                 return _answer(status, code, target, **({"clarify": True} if code == "stale" else {}))
             late = _answer("requested", "unconfirmed", target)  # from here on it may have been sent
             if target.app == "music":
-                return await _open_music(hass, coordinator, target, context)
-            return await _open(coordinator, target, resume)
+                return await _open_music(hass, coordinator, target, context, opened)
+            return await _open(coordinator, target, resume, opened)
     except TimeoutError:
         return late
