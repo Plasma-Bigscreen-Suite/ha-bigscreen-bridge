@@ -130,8 +130,9 @@ in the answer says how many there are. In a script of your own, `presentation: a
 The card with the results of a lookup takes the remote and stays until Back closes it, one of the results is
 played or opened, by voice or with the remote, or they can no longer be chosen: five minutes after the lookup, or
 when the same user looks something up again on this television and finds something. A YouTube search that opens on
-the television closes it too. After a choice by voice that is not played (`unavailable`, `error`,
-`selection_required`) it stays. An answer with more than one page stays for 120 seconds, other cards for 30.
+the television closes it too, and so does a film whose page opens for a stream to be chosen (`selection_required`).
+After a choice by voice that opens nothing (`unavailable`, `error`) it stays. An answer with more than one page
+stays for 120 seconds, other cards for 30.
 The built-in cards are in the language set for Home Assistant where this integration is translated.
 
 Titles, channel names and artists come from the applications and their providers. They are shortened, freed

@@ -447,6 +447,17 @@ async def test_a_choice_by_voice_closes_the_results_card(hass, fake_bridge, tv, 
     assert len(opens(fake_bridge)) == 2 and closed(fake_bridge) == CLOSED
 
 
+@pytest.mark.parametrize(("resume", "delivery"), [(False, "detail"), (True, "stream_selection")])
+async def test_a_film_whose_stream_has_to_be_chosen_closes_the_card(hass, fake_bridge, tv, resume, delivery):
+    """Its page is open, and the person goes on there with the remote."""
+    found, refs = await find(hass, fake_bridge, "movie", "Dune")
+    await card(hass, fake_bridge, found)
+    fake_bridge.results["open"] = {"delivery": delivery}
+    assert (await act(hass, "play_reference", ref=refs[0], resume=resume))["status"] == "selection_required"
+    await done(hass)
+    assert closed(fake_bridge) == CLOSED
+
+
 async def test_the_card_is_closed_before_the_start_is_seen(hass, fake_bridge, tv, monkeypatch):
     """An application may start only once it has the remote."""
     monkeypatch.setattr(playback, "EVIDENCE_TIMEOUT", 5)
@@ -477,7 +488,6 @@ async def test_an_unconfirmed_start_closes_the_card(hass, fake_bridge, tv):
     [
         (Failure("unavailable"), "unavailable"),
         (Failure("invalid_request"), "error"),
-        ({"delivery": "detail"}, "selection_required"),
     ],
 )
 async def test_a_choice_that_starts_nothing_leaves_the_card(hass, fake_bridge, tv, failure, status):

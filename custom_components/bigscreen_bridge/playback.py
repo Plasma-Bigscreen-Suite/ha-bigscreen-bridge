@@ -26,7 +26,8 @@ EVIDENCE_TIMEOUT = 10.0  # seconds for the television to show that it plays
 # BEGINNING. Reports of a position differ by a second or two.
 BEGINNING, DRIFT = 15.0, 3.0
 # The answers after which something is on the way to the screen, where the results card would cover it.
-OPENED = ("playing", "requested", "details_opened")
+# With `selection_required` it is the film's page, where the person chooses a stream with the remote.
+OPENED = ("playing", "requested", "details_opened", "selection_required")
 # Of the snapshot's `content_types`, by application.
 PREFIXES = {"stremio": "stremio_", "vacuumtube": "youtube_", "flimmer": "flimmer_"}
 
