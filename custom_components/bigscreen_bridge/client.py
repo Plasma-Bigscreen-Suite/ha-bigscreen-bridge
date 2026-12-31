@@ -3,6 +3,7 @@
 import asyncio
 import contextlib
 import hashlib
+import json
 import re
 import ssl
 import uuid
@@ -17,11 +18,40 @@ COMMAND_TIMEOUT = 100
 ORIGIN = re.compile(r"https?://(?:[a-z0-9.-]{1,253}|\[[0-9a-f:.]{2,45}\]):[0-9]{1,5}")
 
 
+def compact(message):
+    """`message` as JSON in as few bytes as it takes: the bridge refuses a frame over 16384 bytes.
+
+    Text goes as plain UTF-8; escaped, a letter outside ASCII would take up to three times the room.
+    """
+    text = json.dumps(message, ensure_ascii=False, separators=(",", ":"))
+    try:
+        text.encode()
+    except UnicodeEncodeError:  # half a surrogate pair has no UTF-8 form; escaped, it can be sent
+        return json.dumps(message, separators=(",", ":"))
+    return text
+
+
 class BridgeClientError(Exception):
     def __init__(self, message, code=None, origin=None):
         super().__init__(message)
         self.code = code  # the bridge's machine-readable error code, when it sent one
         self.origin = origin  # for `untrusted`: the origin the television refused, when it said
+
+
+# What a command can fail with.
+ERRORS = (BridgeClientError, aiohttp.ClientError, TimeoutError)
+# Refusals that say the television cannot do it now, not that the request was wrong.
+NOT_NOW = ("busy", "locked", "not_ready", "unavailable", "unsupported")
+
+
+def code_of(exc):
+    """The code of a failed command; `unavailable` when the bridge gave none (a lost connection)."""
+    return getattr(exc, "code", None) or "unavailable"
+
+
+def status_of(code):
+    """The `status` an assistant gets with this code."""
+    return "unavailable" if code in NOT_NOW else "error"
 
 
 def refused_origin(error):
@@ -172,6 +202,10 @@ class BridgeClient:
         self.reader = None
         self.pending = {}
 
+    @property
+    def connected(self):
+        return self.ws is not None and not self.ws.closed
+
     async def connect(self):
         try:
             async with asyncio.timeout(10):
@@ -236,13 +270,13 @@ class BridgeClient:
                 self.on_disconnect()
 
     async def command(self, command, **kwargs):
-        if not self.ws or self.ws.closed:
+        if not self.connected:
             raise BridgeClientError("Bridge is disconnected")
         request_id = str(uuid.uuid4())
         future = asyncio.get_running_loop().create_future()
         self.pending[request_id] = future
         try:
-            await self.ws.send_json({"id": request_id, "command": command, **kwargs})
+            await self.ws.send_str(compact({"id": request_id, "command": command, **kwargs}))
             # A cold launch waits for a window, then readiness, then the navigation itself.
             response = await asyncio.wait_for(future, COMMAND_TIMEOUT)
             if not response["ok"]:

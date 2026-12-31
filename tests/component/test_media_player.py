@@ -14,7 +14,7 @@ from homeassistant.util import dt as dt_util
 
 from custom_components.bigscreen_bridge.const import DOMAIN
 
-from ..fake_bridge import DEVICE_ID
+from ..fake_bridge import DEVICE_ID, Failure
 from ..snapshots import SENDSPIN, app, snapshot
 from . import entity_id, music_assistant, push, setup, unload
 
@@ -133,6 +133,59 @@ async def test_app_player_availability_and_state(hass, fake_bridge, loaded):
     assert player(hass).attributes["volume_level"] == 0.4  # the system volume, not the app's
     assert player(hass, "stremio").attributes["volume_level"] == 0.7
     assert player(hass, "stremio").attributes["source"] == "Stremio TV"
+
+
+@pytest.mark.parametrize("key", ["active", "vacuumtube"])
+async def test_pause_without_its_capability_is_exposed_for_a_paused_player_that_offers_play(
+    hass, fake_bridge, loaded, key
+):
+    """The one exception to "expose a feature only when the bridge reports the matching capability".
+    What the bridge paused for an interruption becomes the viewer's pause by a pause of its own.
+    VacuumTube offers `pause` only while it plays, and refuses it once paused."""
+
+    def youtube(state, *capabilities):
+        media = {"state": state, "title": "Cats"}
+        shown = {"running": True, "control_available": True, "capabilities": list(capabilities)}
+        return {"active_app": "vacuumtube", "apps": apps(vacuumtube={**shown, "media": media})}
+
+    def features():
+        return F(player(hass, key).attributes["supported_features"])
+
+    entry = await loaded(snapshot(**youtube("paused", "play", "stop")))
+    target = entity_id(hass, "media_player", key)
+    assert F.PAUSE in features()
+    fake_bridge.results["pause"] = Failure("unsupported")
+    await call(hass, "media_pause", target)
+    assert fake_bridge.commands[-1] == {"command": "pause", "app": "vacuumtube"}
+    fake_bridge.results["pause"] = Failure("command_timeout", "no answer")
+    with pytest.raises(HomeAssistantError, match="no answer"):  # any other failure is said
+        await call(hass, "media_pause", target)
+
+    await push(hass, fake_bridge, entry, **youtube("playing", "pause", "stop"))
+    fake_bridge.results["pause"] = Failure("unsupported")
+    with pytest.raises(HomeAssistantError, match="refused"):  # it plays on
+        await call(hass, "media_pause", target)
+
+
+@pytest.mark.parametrize("key", ["active", "vacuumtube"])
+@pytest.mark.parametrize(
+    ("state", "capabilities", "more"),
+    [
+        ("idle", ["play", "stop"], {}),
+        ("off", ["play"], {"running": False}),
+        ("playing", ["play", "stop"], {}),
+        ("buffering", ["play", "stop"], {}),
+        ("paused", ["stop", "seek"], {}),  # paused, but `play` is not offered
+        ("paused", [], {"control_available": False}),
+    ],
+)
+async def test_pause_without_its_capability_is_not_exposed_otherwise(
+    hass, fake_bridge, loaded, key, state, capabilities, more
+):
+    shown = {"running": True, "control_available": True, "capabilities": capabilities, **more}
+    shown["media"] = {"state": state, "title": "Cats"}
+    await loaded(snapshot(active_app="vacuumtube", apps=apps(vacuumtube=shown)))
+    assert F.PAUSE not in F(player(hass, key).attributes["supported_features"])
 
 
 async def test_media_attributes_per_app(hass, fake_bridge, loaded):

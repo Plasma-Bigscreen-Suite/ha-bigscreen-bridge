@@ -13,6 +13,7 @@ from homeassistant.helpers.selector import (
     NumberSelector,
     NumberSelectorConfig,
     NumberSelectorMode,
+    ObjectSelector,
     TextSelector,
     TextSelectorConfig,
     TextSelectorType,
@@ -33,10 +34,20 @@ from .client import (
     validate_url,
 )
 from .const import DOMAIN
+from .context import clean
+from .lookup import normalise
 
 CODE_FIELD = TextSelector(TextSelectorConfig(type=TextSelectorType.TEXT))
 URL_FIELD = TextSelector(TextSelectorConfig(type=TextSelectorType.URL))
 CAMERAS_FIELD = EntitySelector(EntitySelectorConfig(domain="camera", multiple=True))
+# The entities the live cards may read, by option; nothing else is ever read for them.
+LIVE_FIELDS = {
+    "live_alerts": EntitySelector(EntitySelectorConfig(domain=["sensor", "binary_sensor"], multiple=True)),
+    "live_radar": EntitySelector(EntitySelectorConfig(domain="image")),
+    "live_news": EntitySelector(EntitySelectorConfig(domain="event", multiple=True)),
+    "live_scores": EntitySelector(EntitySelectorConfig(domain="sensor", multiple=True)),
+    "live_traffic": EntitySelector(EntitySelectorConfig(domain="sensor", multiple=True)),
+}
 # Seconds a camera chosen in Camera on screen stays; 0 until dismissed, empty Glance's default (30).
 DURATION_FIELD = NumberSelector(
     NumberSelectorConfig(min=0, max=3600, step=1, mode=NumberSelectorMode.BOX, unit_of_measurement="s")
@@ -116,11 +127,33 @@ async def pair_again(hass, entry, url, value):
     return entry_data(url, token, fingerprint)
 
 
+def _valid_aliases(aliases):
+    """Whether this is at most 100 pairs of alias and channel name, each alias said differently."""
+    if not isinstance(aliases, dict) or len(aliases) > 100:
+        return False
+    names = [name for pair in aliases.items() for name in pair]
+    if not all(isinstance(name, str) and clean(name) == name and len(name) <= 64 for name in names):
+        return False
+    said = [normalise(alias) for alias in aliases]
+    return all(said) and len(set(said)) == len(said)
+
+
 class OptionsFlow(config_entries.OptionsFlow):
-    """The Home Assistant address the television uses, cameras it may ask for itself, and how long
-    a camera chosen in Camera on screen stays."""
+    """A menu with a form for each group of options; a form leaves the options of the others alone."""
 
     async def async_step_init(self, user_input=None):
+        return self.async_show_menu(
+            step_id="init", menu_options=["television", "live_sources", "channel_aliases"]
+        )
+
+    def _save(self, keys, data):
+        """Replace the options `keys` by `data`; one that is not in `data` is removed."""
+        kept = {key: value for key, value in self.config_entry.options.items() if key not in keys}
+        return self.async_create_entry(data={**kept, **data})
+
+    async def async_step_television(self, user_input=None):
+        """The Home Assistant address the television uses, cameras it may ask for itself, and how
+        long a camera chosen in Camera on screen stays."""
         errors = {}
         options = self.config_entry.options
         if user_input is not None:
@@ -133,7 +166,7 @@ class OptionsFlow(config_entries.OptionsFlow):
                 data["television_cameras"] = list(user_input.get("television_cameras", []))
                 if user_input.get("camera_duration") is not None:
                     data["camera_duration"] = int(user_input["camera_duration"])
-                return self.async_create_entry(data=data)
+                return self._save(("television_url", "television_cameras", "camera_duration"), data)
         schema = vol.Schema(
             {
                 vol.Optional(
@@ -147,7 +180,32 @@ class OptionsFlow(config_entries.OptionsFlow):
                 ): DURATION_FIELD,
             }
         )
-        return self.async_show_form(step_id="init", data_schema=schema, errors=errors)
+        return self.async_show_form(step_id="television", data_schema=schema, errors=errors)
+
+    async def async_step_live_sources(self, user_input=None):
+        """The entities behind the cards for weather alerts, radar, headlines, scores and traffic."""
+        if user_input is not None:
+            return self._save(LIVE_FIELDS, {key: value for key, value in user_input.items() if value})
+        options = self.config_entry.options
+        schema = {
+            vol.Optional(key, description={"suggested_value": options.get(key)}): field
+            for key, field in LIVE_FIELDS.items()
+        }
+        return self.async_show_form(step_id="live_sources", data_schema=vol.Schema(schema))
+
+    async def async_step_channel_aliases(self, user_input=None):
+        """Other names for Flimmer's channels, as people say them."""
+        errors = {}
+        aliases = self.config_entry.options.get("channel_aliases", {})
+        if user_input is not None:
+            aliases = user_input.get("channel_aliases") or {}
+            if _valid_aliases(aliases):
+                data = {"channel_aliases": dict(aliases)} if aliases else {}
+                return self._save(("channel_aliases",), data)
+            errors["channel_aliases"] = "invalid_aliases"
+        field = vol.Optional("channel_aliases", description={"suggested_value": aliases})
+        schema = vol.Schema({field: ObjectSelector()})
+        return self.async_show_form(step_id="channel_aliases", data_schema=schema, errors=errors)
 
 
 class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):

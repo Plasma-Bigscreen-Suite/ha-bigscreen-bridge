@@ -5,6 +5,7 @@ import pytest
 from custom_components.bigscreen_bridge.client import (
     BridgeAuthError,
     BridgeClientError,
+    compact,
     pairing_code,
     secure_url,
     tls_offer,
@@ -104,3 +105,8 @@ def test_tls_offer_needs_a_port_and_a_fingerprint(value, offer):
 def test_secure_url_keeps_the_host():
     assert secure_url("http://tv.local:8765", 8766) == "https://tv.local:8766"
     assert secure_url("http://[fe80::1]:8765", 8766) == "https://[fe80::1]:8766"
+
+
+def test_requests_are_compact_utf8():
+    assert compact({"title": "Дюна", "items": [1, None]}) == '{"title":"Дюна","items":[1,null]}'
+    assert compact({"title": "half \ud83c"}) == '{"title":"half \\ud83c"}'

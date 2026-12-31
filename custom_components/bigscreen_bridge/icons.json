@@ -114,6 +114,21 @@
     },
     "cast_control": {
       "service": "mdi:play-pause"
+    },
+    "get_context": {
+      "service": "mdi:television-play"
+    },
+    "show_card": {
+      "service": "mdi:card-text-outline"
+    },
+    "live_summary": {
+      "service": "mdi:newspaper-variant-outline"
+    },
+    "lookup_media": {
+      "service": "mdi:movie-search-outline"
+    },
+    "play_reference": {
+      "service": "mdi:play-circle-outline"
     }
   }
 }

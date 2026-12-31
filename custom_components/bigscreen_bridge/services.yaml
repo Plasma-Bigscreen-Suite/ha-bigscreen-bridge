@@ -476,3 +476,124 @@ cast_control:
       selector:
         select:
           options: ["play", "pause", "next", "previous"]
+get_context:
+  target:
+    entity:
+      integration: "bigscreen_bridge"
+show_card:
+  target:
+    entity:
+      integration: "bigscreen_bridge"
+  fields:
+    card:
+      example:
+        layout: "key_value"
+        title: "Upstairs"
+        items: [{"label": "Inside", "value": "21", "unit": "°C"}]
+      selector:
+        object: {}
+    builtin:
+      example: "now_playing"
+      selector:
+        select:
+          options: ["now_playing", "audio_diagnostics", "media_results"]
+          translation_key: "builtin_card"
+    result_set:
+      example: "Zm9vYmFyYmF6cXV4MTIzNA"
+      selector:
+        text: {}
+    presentation:
+      example: "passive"
+      selector:
+        select:
+          options: ["auto", "passive", "interactive", "fullscreen"]
+    position:
+      example: "top_right"
+      selector:
+        select:
+          options: ["top_right", "top_left", "bottom_right", "bottom_left", "center"]
+    duration:
+      example: 30
+      selector:
+        number:
+          min: 0
+          max: 3600
+          step: 1
+          mode: "box"
+          unit_of_measurement: "s"
+    key:
+      example: "couchloom"
+      selector:
+        text: {}
+live_summary:
+  target:
+    entity:
+      integration: "bigscreen_bridge"
+  fields:
+    kind:
+      required: true
+      example: "scores"
+      selector:
+        select:
+          options: ["alerts", "radar", "news", "scores", "traffic"]
+          translation_key: "live_kind"
+    show:
+      example: true
+      selector:
+        boolean: {}
+lookup_media:
+  target:
+    entity:
+      integration: "bigscreen_bridge"
+  fields:
+    kind:
+      required: true
+      example: "movie"
+      selector:
+        select:
+          options:
+            ["movie", "series", "episode", "youtube", "channel", "track", "artist", "album", "playlist"]
+          translation_key: "media_kind"
+    query:
+      required: true
+      example: "Dune"
+      selector:
+        text: {}
+    limit:
+      example: 5
+      selector:
+        number:
+          min: 1
+          max: 8
+          step: 1
+          mode: "box"
+    season:
+      example: 1
+      selector:
+        number:
+          min: 1
+          max: 999
+          step: 1
+          mode: "box"
+    episode:
+      example: 2
+      selector:
+        number:
+          min: 1
+          max: 999
+          step: 1
+          mode: "box"
+play_reference:
+  target:
+    entity:
+      integration: "bigscreen_bridge"
+  fields:
+    ref:
+      required: true
+      example: "Zm9vYmFyYmF6cXV4MTIzNA"
+      selector:
+        text: {}
+    resume:
+      example: false
+      selector:
+        boolean: {}

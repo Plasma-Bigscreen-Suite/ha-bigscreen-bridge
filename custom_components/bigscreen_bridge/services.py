@@ -3,62 +3,37 @@
 Registered once, in `async_setup`. Each action targets one or more Bigscreen devices (by device,
 entity or area; with no target and exactly one television, that one), is validated here with
 the bounds of the shared contract, and becomes one bridge command per television. Camera entities
-are turned into signed sources first (`camera_sources.py`).
+are turned into signed sources first (`camera_sources.py`). Called for a response, an action
+answers for each television with the bridge's result or the code of its refusal.
 """
 
 from urllib.parse import urlsplit
 
-import aiohttp
 import voluptuous as vol
+from homeassistant.core import SupportsResponse
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.translation import async_get_translations
 
+from . import cards, live
 from .camera_sources import fill_sources
-from .client import BridgeClientError
+from .client import ERRORS, BridgeClientError, code_of, status_of
 from .const import AMBIENT_CHOICES, DOMAIN
+from .context import build_context
+from .lookup import MUSIC, lookup
+from .media_player import couchside_music
+from .playback import play
+from .references import close_cards, store
+from .validation import number, pattern, text, url
 
 TARGET = ("device_id", "entity_id", "area_id")
-PLAIN = r"[^\x00-\x1f\x7f]"
-
-
-def text(low, high):
-    return vol.All(cv.string, vol.Length(min=low, max=high), vol.Match(rf"^{PLAIN}*$"))
-
-
-def pattern(expression):
-    return vol.All(cv.string, vol.Match(rf"^{expression}$"))
-
-
-def number(low, high, integer=False):
-    """A number in range; never a boolean; a whole number when `integer`."""
-
-    def check(value):
-        if isinstance(value, bool) or not isinstance(value, (int, float)):
-            raise vol.Invalid("expected a number")
-        if integer:
-            if isinstance(value, float) and not value.is_integer():
-                raise vol.Invalid("expected a whole number")
-            value = int(value)
-        if not low <= value <= high:
-            raise vol.Invalid(f"expected a value from {low} to {high}")
-        return value
-
-    return check
-
-
-def url(value):
-    value = cv.url(value)
-    if len(value) > 2048 or "@" in value.split("/")[2]:
-        raise vol.Invalid("expected an http(s) URL without credentials, at most 2048 characters")
-    return value
-
-
 TITLE = text(1, 200)
 ID = pattern(r"[A-Za-z0-9_.:-]{1,128}")
 KEY = pattern(r"[a-z0-9_.-]{1,64}")
 LIFECYCLE = "overlay_lifecycle"  # in the snapshot's `features`: the bridge takes `key` itself
+SHOWN, PAGED = 30, 120  # seconds a card stays; the second for one of several pages with `auto`
 KEYED = ("glance_dismiss", "glance_expand", "glance_minimize")  # commands that take a `key`
 CAMERA = vol.All(cv.entity_domain("camera"), pattern(r"camera\.[a-z0-9_]{1,255}"))
 TARGET_FIELDS = {
@@ -303,11 +278,38 @@ def coordinators(hass, data):
     raise ServiceValidationError(translation_domain=DOMAIN, translation_key="no_target")
 
 
+def offline(entry):
+    return {"status": "unavailable", "code": "tv_offline", "tv": entry.title}
+
+
+def one_tv(hass, data):
+    """The one television an assistant's action is for, or the answer that says why there is none.
+
+    The answer names the televisions to choose from, so the assistant can ask.
+    """
+    entries = hass.config_entries.async_entries(DOMAIN, include_ignore=False, include_disabled=False)
+    chosen = entries
+    if any(data.get(key) for key in TARGET):
+        wanted = _targeted_devices(hass, data)
+        chosen = [entry for entry in entries if entry.unique_id in wanted]
+    if len(chosen) != 1:
+        names = [entry.title for entry in chosen or entries]
+        return {"status": "error", "code": "tv_required", "televisions": names}
+    coordinator = getattr(chosen[0], "runtime_data", None)
+    if coordinator is None or not coordinator.last_update_success:
+        return offline(chosen[0])
+    return coordinator
+
+
 def failure(exc, origin=None):
     """The translated error for a refused command; `origin` is the one sent, if the TV does not say."""
-    code = getattr(exc, "code", None) or "unavailable"
+    code = code_of(exc)
     if code == "unsupported":
-        return HomeAssistantError(translation_domain=DOMAIN, translation_key="component_unavailable")
+        return HomeAssistantError(
+            translation_domain=DOMAIN,
+            translation_key="component_unavailable",
+            translation_placeholders={"code": code},
+        )
     origin = getattr(exc, "origin", None) or origin
     if code == "untrusted" and origin:
         return HomeAssistantError(
@@ -364,27 +366,249 @@ def by_key(coordinator, command, arguments):
 
 
 async def send(hass, coordinator, command, arguments):
-    """One bridge command to one television, with camera sources filled in and errors translated."""
+    """One bridge command to one television, with camera sources filled in and errors translated.
+
+    Returns the bridge's result; {} when there was nothing to do.
+    """
     arguments = by_key(coordinator, command, arguments)
     if arguments is None:
-        return
+        return {}
     filled, cameras = await fill_sources(hass, coordinator.entry, command, arguments)
+    references, entry_id, key = store(hass), coordinator.entry.entry_id, filled.get("key")
+    # From here on the key may belong to this overlay, and no longer to a card with references.
+    shows = command in ("glance_show", "glance_open")
+    replaced = references.replaced(entry_id, key) if shows else []
     try:
-        await coordinator.client.command(command, **filled)
-    except (BridgeClientError, aiohttp.ClientError, TimeoutError) as exc:
+        result = await coordinator.client.command(command, **filled)
+    except ERRORS as exc:
         if command == "glance_dismiss" and "key" in filled and getattr(exc, "code", None) == "not_found":
-            return  # dismissed already: by the person, by its timeout, or never shown
+            return {}  # dismissed already: by the person, by its timeout, or never shown
+        if isinstance(exc, BridgeClientError) and exc.code not in (None, "command_timeout"):
+            references.restore(replaced)  # refused, so the card is still there
+            close_cards(hass, coordinator, references.dead_cards(entry_id))
         raise failure(exc, first_origin(filled)) from exc
     # Signed URLs for these may be renewed when the television asks (glance_request).
     coordinator.sent_cameras |= cameras
+    overlay_id = result.get("overlay_id") if shows and isinstance(result, dict) else None
+    if isinstance(overlay_id, str):
+        references.shown(entry_id, key, overlay_id, cards.references(filled.get("content")))
+        close_cards(hass, coordinator, references.dead_cards(entry_id))  # retired while it was sent
+    return result
+
+
+def error_code(exc):
+    """The machine-readable code of an error that `send` raised."""
+    return (exc.translation_placeholders or {}).get("code") or exc.translation_key
 
 
 def _handler(hass, command, build):
     async def handle(call):
         data = dict(call.data)
         arguments = build(data)
+        rows = []
         for coordinator in coordinators(hass, data):
-            await send(hass, coordinator, command, arguments)
+            row = {"tv": coordinator.entry.title}
+            try:
+                result = await send(hass, coordinator, command, arguments)
+                rows.append({**row, "ok": True, "result": result})
+            except HomeAssistantError as exc:
+                if not call.return_response:
+                    raise
+                rows.append({**row, "ok": False, "error": {"code": error_code(exc)}})
+        return {"televisions": rows} if call.return_response else None
+
+    return handle
+
+
+def _one_card(data):
+    if ("card" in data) == ("builtin" in data):
+        raise vol.Invalid("give exactly one of card, builtin")
+    if ("result_set" in data) != (data.get("builtin") == "media_results"):
+        raise vol.Invalid("result_set belongs to the built-in card media_results, which needs it")
+    return data
+
+
+SHOW_CARD = vol.All(
+    vol.Schema(
+        {
+            **TARGET_FIELDS,
+            vol.Optional("card"): cards.CARD,
+            vol.Optional("builtin"): vol.In(["now_playing", "audio_diagnostics", "media_results"]),
+            vol.Optional("result_set"): cards.REF,
+            **{key: SHOW_OPTIONS[key] for key in ("position", "duration", "key")},
+            # `auto`: passive while the card fits one page. A passive card shows its first page only.
+            vol.Optional("presentation"): vol.In(["auto", "passive", "interactive", "fullscreen"]),
+        }
+    ),
+    _one_card,
+)
+
+
+def _refusal(code):
+    """The answer of `show_card` when nothing is shown."""
+    status = "unavailable" if code in cards.UNAVAILABLE else status_of(code)
+    return {"status": status, "code": code, "overlay_id": None, "items": 0, "pages": 0}
+
+
+async def _card_words(hass):
+    """The fixed text of the built-in cards by key, in Home Assistant's language, else in English."""
+    found = await async_get_translations(hass, hass.config.language, "selector", [DOMAIN])
+    prefix = f"component.{DOMAIN}.selector.card_text.options."
+    return {key.removeprefix(prefix): said for key, said in found.items() if key.startswith(prefix)}
+
+
+def _builtin_card(hass, coordinator, data, words):
+    if data["builtin"] == "audio_diagnostics":
+        return cards.audio_card(build_context(coordinator.data), words)
+    if data["builtin"] == "media_results":
+        references = store(hass)
+        rows = references.listing(data["result_set"], coordinator.entry.entry_id)
+        expires = references.remaining(data["result_set"])
+        if not rows or expires < cards.SHORTEST:
+            raise cards.Refused("unknown_reference")
+        return cards.results_card(rows, expires, words)
+    card = cards.now_playing_card(coordinator.data, couchside_music(hass, coordinator.data), words)
+    if card is None:
+        raise cards.Refused("nothing_playing")
+    return card
+
+
+LIVE = vol.Schema(
+    {
+        **TARGET_FIELDS,
+        vol.Required("kind"): vol.In(live.KINDS),
+        vol.Optional("show", default=False): cv.boolean,
+    }
+)
+
+
+async def _live_summary(hass, coordinator, call):
+    """What the owner's sources of one kind say, also shown when asked for and there is something."""
+    kind, entry = call.data["kind"], coordinator.entry
+    words = await _card_words(hass)
+    answer, card = live.summary(hass, entry.options, kind, words)
+    if answer["code"] == "not_configured":
+        option = f"component.{DOMAIN}.options.step.live_sources.data.{live.OPTION[kind]}"
+        labels = await async_get_translations(hass, hass.config.language, "options", [DOMAIN])
+        answer["configure"] = labels.get(option)
+    if card is None or not call.data["show"]:
+        return answer
+    try:
+        if kind == "radar":
+            content = live.radar_picture(hass, entry, answer, words)
+        elif code := cards.supported(coordinator.data, card["layout"]):
+            raise cards.Refused(code)
+        else:
+            content = cards.encode(card)
+        request = {"content": content, "presentation": "passive", "duration": live.SHOWN, "key": "couchloom"}
+        await send(hass, coordinator, "glance_show", request)
+    except cards.Refused as exc:
+        return {**answer, "show_code": exc.code}
+    except HomeAssistantError as exc:
+        return {**answer, "show_code": error_code(exc)}
+    return {**answer, "shown": True}
+
+
+async def _show_card(hass, coordinator, call):
+    data = call.data
+    choice = data.get("builtin") == "media_results"
+    presentation = data.get("presentation", "interactive" if choice else "passive")
+    try:
+        if "card" in data:
+            card = data["card"]
+        else:
+            card = _builtin_card(hass, coordinator, data, await _card_words(hass))
+        if isinstance(card, cards.Refused):  # another version's card, or one that is too large
+            raise card
+        if code := cards.supported(coordinator.data, card["layout"]):
+            raise cards.Refused(code)
+        content = cards.encode(card)
+        duration = 0 if choice else SHOWN
+        if presentation == "auto":
+            paged = cards.pages(card) > 1
+            presentation = "interactive" if paged else "passive"
+            duration = PAGED if paged and not choice else duration
+        request = {
+            "content": content,
+            "presentation": presentation,
+            # 0 is until dismissed, which would outlive references on the card: then as long as they
+            # work. That is the default for results, as choosing one takes time.
+            "duration": data.get("duration", duration) or card.get("expires", 0),
+            "key": data.get("key", "couchloom"),
+            **({"position": data["position"]} if "position" in data else {}),
+        }
+        result = await send(hass, coordinator, "glance_show", request)
+    except cards.Refused as exc:
+        return _refusal(exc.code)
+    except HomeAssistantError as exc:
+        return _refusal(error_code(exc))
+    return {
+        "status": "shown",
+        "code": None,
+        "overlay_id": result.get("overlay_id"),
+        "items": len(card.get("items", [])),
+        "pages": cards.pages(card),
+    }
+
+
+def _episode_numbers(data):
+    given = [key in data for key in ("season", "episode")]
+    if any(given) != (data["kind"] == "episode") or any(given) != all(given):
+        raise vol.Invalid("season and episode belong to the kind episode, which needs both")
+    return data
+
+
+LOOKUP = vol.All(
+    vol.Schema(
+        {
+            **TARGET_FIELDS,
+            vol.Required("kind"): vol.In(["movie", "series", "episode", "youtube", "channel", *MUSIC]),
+            vol.Required("query"): TITLE,
+            vol.Optional("limit", default=5): number(1, 8, integer=True),
+            vol.Optional("season"): number(1, 999, integer=True),
+            vol.Optional("episode"): number(1, 999, integer=True),
+        }
+    ),
+    _episode_numbers,
+)
+
+
+async def _lookup_media(hass, coordinator, call):
+    wanted = _passthrough(call.data)
+    return await lookup(hass, coordinator, call.context.user_id, **wanted, context=call.context)
+
+
+PLAY = vol.Schema(
+    {**TARGET_FIELDS, vol.Required("ref"): cards.REF, vol.Optional("resume", default=False): cv.boolean}
+)
+
+
+async def _play_reference(hass, coordinator, call):
+    ref, resume = call.data["ref"], call.data["resume"]
+    return await play(hass, coordinator, call.context.user_id, ref, resume, context=call.context)
+
+
+async def _get_context(hass, coordinator, call):
+    return {**build_context(coordinator.data), "tv": coordinator.entry.title}
+
+
+# The assistant's actions, each for one television: action -> (schema, handler). A refusal the
+# assistant can act on is an answer with a `status` and a `code`, not an error.
+ANSWERS = {
+    "get_context": (_plain(), _get_context),
+    "live_summary": (LIVE, _live_summary),
+    "lookup_media": (LOOKUP, _lookup_media),
+    "play_reference": (PLAY, _play_reference),
+    "show_card": (SHOW_CARD, _show_card),
+}
+
+
+def _answer(hass, answer):
+    async def handle(call):
+        coordinator = one_tv(hass, call.data)
+        if isinstance(coordinator, dict):
+            return coordinator
+        return await answer(hass, coordinator, call)
 
     return handle
 
@@ -393,4 +617,19 @@ def async_register(hass):
     """Register every action once."""
     for action, (command, schema, build) in ACTIONS.items():
         if not hass.services.has_service(DOMAIN, action):
-            hass.services.async_register(DOMAIN, action, _handler(hass, command, build), schema=schema)
+            hass.services.async_register(
+                DOMAIN,
+                action,
+                _handler(hass, command, build),
+                schema=schema,
+                supports_response=SupportsResponse.OPTIONAL,
+            )
+    for action, (schema, answer) in ANSWERS.items():
+        if not hass.services.has_service(DOMAIN, action):
+            hass.services.async_register(
+                DOMAIN,
+                action,
+                _answer(hass, answer),
+                schema=schema,
+                supports_response=SupportsResponse.OPTIONAL,
+            )

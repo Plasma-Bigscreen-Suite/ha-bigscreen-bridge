@@ -43,6 +43,15 @@
     "step": {
       "init": {
         "title": "Television settings",
+        "description": "Choose what to change.",
+        "menu_options": {
+          "television": "Cameras and address",
+          "live_sources": "Live sources",
+          "channel_aliases": "Channel aliases"
+        }
+      },
+      "television": {
+        "title": "Cameras and address",
         "description": "How the television reaches Home Assistant for camera overlays, and which cameras it may ask for by itself.",
         "data": {
           "television_url": "Home Assistant address for the television",
@@ -54,10 +63,39 @@
           "television_cameras": "Cameras the Camera on screen select offers (empty: every camera), and that a program on the television may show without an automation sending them first.",
           "camera_duration": "Seconds a camera chosen in Camera on screen stays; 0 keeps it until it is dismissed. Empty uses the television's default (30 seconds)."
         }
+      },
+      "live_sources": {
+        "title": "Live sources",
+        "description": "The entities behind the cards for weather alerts, radar, headlines, scores and traffic. Only what you choose here is read; without a choice there is no such card.",
+        "data": {
+          "live_alerts": "Weather alerts",
+          "live_radar": "Weather radar",
+          "live_news": "News feeds",
+          "live_scores": "Teams",
+          "live_traffic": "Travel times"
+        },
+        "data_description": {
+          "live_alerts": "Sensors that are on, or count, while a weather alert is active. Not used when their last report is older than 30 minutes.",
+          "live_radar": "One image entity with the radar picture. A camera cannot be chosen: it does not say when its picture was made. Not used when it is older than 30 minutes.",
+          "live_news": "Event entities of news feeds, such as those of Feedreader. Not used when their latest entry is older than 24 hours.",
+          "live_scores": "One sensor for each team, such as those of TeamTracker. Not used when their last report is older than 30 minutes.",
+          "live_traffic": "Travel time sensors, such as those of Waze Travel Time. Their names are shown, their origin and destination are not. Not used when their last report is older than 30 minutes."
+        }
+      },
+      "channel_aliases": {
+        "title": "Channel aliases",
+        "description": "Other names for Flimmer's channels, as people say them when they ask for one.",
+        "data": {
+          "channel_aliases": "Aliases"
+        },
+        "data_description": {
+          "channel_aliases": "One line for each, the alias first: \"the news: News One HD\". The name must be the one Flimmer shows; upper and lower case do not matter. At most 100, each up to 64 characters."
+        }
       }
     },
     "error": {
-      "invalid_url": "Enter an http(s) address without a path, query, or credentials"
+      "invalid_url": "Enter an http(s) address without a path, query, or credentials",
+      "invalid_aliases": "Enter at most 100 lines of alias and channel name, each 1 to 64 characters, and no alias twice"
     }
   },
   "entity": {
@@ -871,6 +909,98 @@
           "description": "play, pause, next or previous."
         }
       }
+    },
+    "get_context": {
+      "name": "Get context",
+      "description": "Reads what the television shows and plays, and who holds its sound. Changes nothing."
+    },
+    "show_card": {
+      "name": "Show card",
+      "description": "Shows a card of plain text, rows, steps, a chart or a comparison on the television. Give either a card or one of the built-in cards.",
+      "fields": {
+        "card": {
+          "name": "Card",
+          "description": "The card: layout (text, key_value, list, poster_grid, chart, comparison or steps), title and items."
+        },
+        "builtin": {
+          "name": "Built-in card",
+          "description": "A card the integration fills in itself: what plays now, who has the television's sound, or the results of a lookup."
+        },
+        "presentation": {
+          "name": "Presentation",
+          "description": "Passive takes no keys and shows the first page only (default). Interactive and fullscreen take the remote; the results of a lookup are interactive by default. Auto is interactive for a card with more than one page, else passive."
+        },
+        "position": {
+          "name": "Position",
+          "description": "Where a passive or interactive card appears. Default: the television's own setting."
+        },
+        "duration": {
+          "name": "Duration",
+          "description": "Seconds on screen (default 30, or 120 for a card with more than one page and the presentation auto); 0 keeps it until dismissed, or until its results can no longer be chosen, which is the default for the results of a lookup."
+        },
+        "key": {
+          "name": "Key",
+          "description": "A new card with the same key replaces the one on screen (default couchloom)."
+        },
+        "result_set": {
+          "name": "Result set",
+          "description": "For the results of a lookup: the result set it returned."
+        }
+      }
+    },
+    "live_summary": {
+      "name": "Live summary",
+      "description": "Reads the sources chosen in this integration's options (Live sources) for weather alerts, the radar, headlines, scores or travel times, and shows them as a card when asked to. Without a chosen source the answer is not_configured and nothing is shown.",
+      "fields": {
+        "kind": {
+          "name": "Kind",
+          "description": "What to read."
+        },
+        "show": {
+          "name": "Show",
+          "description": "Also show it on the television (default off)."
+        }
+      }
+    },
+    "lookup_media": {
+      "name": "Look up media",
+      "description": "Finds films, series and episodes in the library stored in Stremio, videos on YouTube, channels in Flimmer, or music in Music Assistant, and returns a short-lived reference for each. It plays nothing. Looking on YouTube opens the search on the television.",
+      "fields": {
+        "kind": {
+          "name": "Kind",
+          "description": "What to look for."
+        },
+        "query": {
+          "name": "Title",
+          "description": "The title or the words to search for; for a channel its full name or an alias from the options."
+        },
+        "limit": {
+          "name": "Limit",
+          "description": "The most results to return (default 5)."
+        },
+        "season": {
+          "name": "Season",
+          "description": "The season number, for an episode."
+        },
+        "episode": {
+          "name": "Episode",
+          "description": "The episode number, for an episode."
+        }
+      }
+    },
+    "play_reference": {
+      "name": "Play a looked-up result",
+      "description": "Plays one result of a lookup by its reference, once, and says whether the television was seen playing it.",
+      "fields": {
+        "ref": {
+          "name": "Reference",
+          "description": "The reference the lookup returned. It works once, for five minutes, on the television it was looked up for."
+        },
+        "resume": {
+          "name": "Resume",
+          "description": "Go on from the saved position (Stremio only)."
+        }
+      }
     }
   },
   "selector": {
@@ -925,6 +1055,88 @@
       "options": {
         "photos": "Photos",
         "motion": "Moving footage"
+      }
+    },
+    "builtin_card": {
+      "options": {
+        "now_playing": "Now playing",
+        "audio_diagnostics": "Television sound",
+        "media_results": "Results of a lookup"
+      }
+    },
+    "card_text": {
+      "options": {
+        "now_playing": "Now playing",
+        "title": "Title",
+        "artist": "Artist",
+        "album": "Album",
+        "channel": "Channel",
+        "episode": "Episode",
+        "episode_number": "S{season} E{episode}",
+        "position": "Position",
+        "position_of": "{position} of {duration}",
+        "state": "State",
+        "playing": "Playing",
+        "paused": "Paused",
+        "buffering": "Buffering",
+        "choose_one": "Choose one",
+        "movie": "Film",
+        "series": "Series",
+        "youtube": "YouTube",
+        "tv_sound": "TV sound",
+        "sound_open": "Sound output open",
+        "held_by": "Held by",
+        "released": "Released",
+        "released_yes": "{player}: yes",
+        "released_no": "{player}: no",
+        "codec": "Soundtrack format",
+        "passthrough": "Passthrough configured",
+        "receiver_decoding": "Receiver decoding",
+        "unknown": "Unknown",
+        "yes": "Yes",
+        "no": "No",
+        "nobody": "Nobody",
+        "not_requested": "Not requested",
+        "track": "Song",
+        "playlist": "Playlist",
+        "live_alerts": "Weather alerts",
+        "live_radar": "Radar",
+        "live_news": "Headlines",
+        "live_scores": "Scores",
+        "live_traffic": "Travel times",
+        "until": "until {time}",
+        "updated": "Updated {time}",
+        "updated_between": "Updated between {first} and {last}",
+        "partial": "Some sources did not answer",
+        "truncated": "There are more",
+        "no_alerts": "No active alerts",
+        "distance": "Distance",
+        "game_pre": "Upcoming",
+        "game_in": "In play",
+        "game_post": "Final",
+        "game_bye": "No game this week"
+      }
+    },
+    "media_kind": {
+      "options": {
+        "movie": "Film",
+        "series": "Series",
+        "episode": "Episode",
+        "youtube": "YouTube video",
+        "channel": "TV channel",
+        "track": "Song",
+        "artist": "Artist",
+        "album": "Album",
+        "playlist": "Playlist"
+      }
+    },
+    "live_kind": {
+      "options": {
+        "alerts": "Weather alerts",
+        "radar": "Weather radar",
+        "news": "Headlines",
+        "scores": "Scores",
+        "traffic": "Travel times"
       }
     }
   },

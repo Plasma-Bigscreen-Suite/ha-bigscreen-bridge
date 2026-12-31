@@ -1201,6 +1201,15 @@ frozenlist==1.8.0 \
     # via
     #   aiohttp
     #   aiosignal
+gazetteer-matcher==1.1.0 \
+    --hash=sha256:0fb123e88528f9862608efd858b386c43332549a6aa4afdcb7611d6d3645b7f0 \
+    --hash=sha256:844d11cb781302aded70f0a8eae8a2d1601e6e2aaa006745a667b500097635cc \
+    --hash=sha256:9460da761c68ba57679ee773462bcbf708743c44e92197009def43ac5ac5dd86 \
+    --hash=sha256:ab3749cd1a2498302aecd0fa1d159d467ad17067a279f7dda83ff9a596111701 \
+    --hash=sha256:c6c28513c3689768ec1a75fb1b2c3153ab424a65f6992579b311c57652523c5a \
+    --hash=sha256:edd1c12a3bd8e30ea6f4da8e4554fc1386e21606f08901bf7a24a998602b6105 \
+    --hash=sha256:f81042403497db23862e2dfa4915100a896a097a45ef5f834ef2a75afbd912e3
+    # via -r requirements-test.in
 grpcio==1.86.0 \
     --hash=sha256:0108144acfc20b248ff6c015fa08aaf74d4f8c306f652d51a1d84dfe8f84c8d5 \
     --hash=sha256:03d72aae6f35a5b6b6f00fe077153e2ddeb47cd936d791f0a236b587a425816f \
@@ -1277,10 +1286,20 @@ hass-nabucasa==2.9.1 \
     --hash=sha256:32fce895689b58933db91f45b655ba54f1362e7995ffeac9bd48c12ea1edca9c \
     --hash=sha256:41f640fbba4a82da2b7de68902af7d8fa631ff9a04008c901a8ad12dd3b68173
     # via homeassistant
+hassil==3.13.1 \
+    --hash=sha256:815fe5555275a49cb4e0413ad7182c419dfa39480fbec2e1c8776f29218869b3 \
+    --hash=sha256:b9b8369dee961b44dabf2adec83064971875fe0dfc070459ac001a78bdc2a994
+    # via -r requirements-test.in
 home-assistant-bluetooth==2.0.0 \
     --hash=sha256:3febd16b194812b156024d9bc8ce8ec7622cdd8d159047cac504cc77ca034ea1 \
     --hash=sha256:8d7c2ac48c303adacad73cb6cdfe7710f2fccd2a367d4c3106acf301b0d22b91
     # via homeassistant
+home-assistant-intents==2026.12.1 \
+    --hash=sha256:4c2761a5c1d41fd6ee3ad5e0c87721ddc0541bc9d6ab15c1e53debfb0c908a63 \
+    --hash=sha256:77fc34bfa72d8f2071b692018c38af9ed14d09e1966575fe3e6c0a4553f68458
+    # via
+    #   -r requirements-test.in
+    #   gazetteer-matcher
 homeassistant==2026.12.3 \
     --hash=sha256:4a2be11880af83af6b5aa4d05f11a5925c552f5f565e5c212b5cd8a1c502155d \
     --hash=sha256:6c9b658bf847d2cc667052f1cb2009389d2e1892a47cacf60ff1653b06aec28a
@@ -2451,6 +2470,8 @@ pyyaml==6.0.3 \
     --hash=sha256:fc09d0aa354569bc501d4e787133afc08552722d3ab34836a80547331bb5d4a0
     # via
     #   annotatedyaml
+    #   gazetteer-matcher
+    #   hassil
     #   homeassistant
 regex==2026.12.2 \
     --hash=sha256:0070573c5253d4b9c887b83d06f4712d230aaf369df52b352eef2c4164f02e2a \
@@ -2710,6 +2731,7 @@ typing-extensions==4.16.0 \
     --hash=sha256:481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8 \
     --hash=sha256:dc983d19a509c94dba722ee6abd33940f7c05a89e243c47e907eb4db6f1a43e5
     # via
+    #   anyio
     #   grpcio
     #   homeassistant
     #   mashumaro
@@ -2771,6 +2793,12 @@ ulid-transform==2.2.9 \
     --hash=sha256:fcbef4c1c537da14fa098529167f64f7d351e7aebeeeafd6779ed2ffe10f4649 \
     --hash=sha256:fed352965a8682a156000d29e0efff8b85e7c2b8cb74f2e953a1e6d0157648b9
     # via homeassistant
+unicode-rbnf==2.5.2 \
+    --hash=sha256:70611f5c2fb4f2a8b82c510df08e73a6bc79832803e212ac117e01fd49e34314 \
+    --hash=sha256:768546f4b0a866aef8ece83e1053e690636eae66284449757cec5b70b0284d37
+    # via
+    #   gazetteer-matcher
+    #   hassil
 urllib3==2.8.0 \
     --hash=sha256:0cf3cae568d36aa9576b28dfb35f11328f1cb974ca7647d9475ebb86c75ac6e3 \
     --hash=sha256:63bf2ead4c879426ebf22ef2a781eeb4aa3b4ae798a0435506f8687fd5bb9b63

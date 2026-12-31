@@ -58,6 +58,18 @@ def music_assistant_entity_id(hass, player_id):
     return er.async_get(hass).async_get_entity_id("media_player", "music_assistant", player_id)
 
 
+def couchside_music(hass, data):
+    """The state of the Music Assistant player that owns Couchside's playback; None without one."""
+    couchside = next((a for a in data["apps"] if a["id"] == "couchside"), {})
+    # Couchside's UI knows it while it runs; Sendspin's log gives it with the UI closed.
+    player_id = couchside.get("ma_player_id") or (data.get("sendspin") or {}).get("player_id")
+    entity_id = player_id and music_assistant_entity_id(hass, player_id)
+    state = entity_id and hass.states.get(entity_id)
+    if not state or state.state in (STATE_UNAVAILABLE, STATE_UNKNOWN):
+        return None
+    return state
+
+
 def _browsable(app):
     """Bridges before the shared library contract only knew the Flimmer catalogue."""
     return bool(app.get("browse", app.get("id") == "flimmer" and app.get("hook_installed", False)))
@@ -128,16 +140,7 @@ class BigscreenPlayer(CoordinatorEntity, MediaPlayerEntity):
         """The Music Assistant player that owns Couchside's playback, if Home Assistant has a working one."""
         if self._app_id or self.hass is None:
             return None
-        couchside = next((a for a in self.coordinator.data["apps"] if a["id"] == "couchside"), {})
-        # Couchside's UI knows it while it runs; Sendspin's log gives it with the UI closed.
-        player_id = couchside.get("ma_player_id") or (self.coordinator.data.get("sendspin") or {}).get(
-            "player_id"
-        )
-        entity_id = player_id and music_assistant_entity_id(self.hass, player_id)
-        state = entity_id and self.hass.states.get(entity_id)
-        if not state or state.state in (STATE_UNAVAILABLE, STATE_UNKNOWN):
-            return None
-        return state
+        return couchside_music(self.hass, self.coordinator.data)
 
     @property
     def _music(self):
@@ -214,6 +217,16 @@ class BigscreenPlayer(CoordinatorEntity, MediaPlayerEntity):
                     continue
                 if command in capabilities:
                     flags |= feature
+            # EXCEPTION to the rule in AGENTS.md "Expose a media player feature only when the bridge
+            # reports the matching capability". Do not remove it: "pause this", said to a voice
+            # assistant, would stop working for YouTube and Flimmer.
+            # Scope: only PAUSE, only in the state `paused`, only when the bridge offers `play`.
+            # Why: these applications offer `pause` only while they play, and the bridge has paused
+            # them for the voice request before the viewer's pause arrives. The bridge takes a pause
+            # sent then as the viewer's and drops its own resume. Nothing reaches an application that
+            # cannot do it: the bridge answers `unsupported` first (see async_media_pause).
+            if "play" in capabilities and self._media.get("state") == "paused":
+                flags |= MediaPlayerEntityFeature.PAUSE
         if music := self._music:
             flags |= MediaPlayerEntityFeature(int(music.attributes.get("supported_features", 0))) & _FORWARDED
         return flags
@@ -367,7 +380,14 @@ class BigscreenPlayer(CoordinatorEntity, MediaPlayerEntity):
         await self._player_command("play")
 
     async def async_media_pause(self):
-        await self._player_command("pause")
+        try:
+            await self._player_command("pause")
+        except HomeAssistantError as exc:
+            # The application is paused already and offers no `pause`. The bridge took note before
+            # it asked the application: it will not resume it.
+            refused = getattr(exc.__cause__, "code", None) == "unsupported"
+            if not refused or self._media.get("state") != "paused":
+                raise
 
     async def async_media_stop(self):
         await self._player_command("stop")
